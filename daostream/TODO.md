@@ -32,8 +32,21 @@
 - [x] Pagamentos/Zaps Lightning (**NIP-57** `kind: 9734`/`9735` com descoberta LNURL-pay e validação criptográfica de recibos)
 - [x] Tela de publicação de obras (`PublishWorkScreen` — `kind: 35001`)
 
+## Fase 6 — Social Interativo, Publicação de Capítulos & DMs NIP-17 (Concluída)
+- [x] Reações **NIP-25 (`kind: 7`)**, Reposts **NIP-18 (`kind: 6`/`16`)** e modal de **Zap Lightning (NIP-57)** integrados no `PostCard`
+- [x] Tela de publicação de capítulos (`PublishChapterScreen` — `kind: 35002`) com suporte a páginas `imeta` e link oficial, acessível em `WorkDetailScreen`
+- [x] Mensagens Privadas Gift-Wrapped (**NIP-17 + NIP-59**: `kind: 14` → `kind: 13` → `kind: 1059` sobre NIP-44 v2) com validação anti-impersonation e `MessagesScreen`
+
+## Fase 7 — NIP-55 Amber, Grafo Social NIP-02, Edição de Perfil & Gestão de Relays (Concluída)
+- [x] Signer nativo Android **NIP-55 (Amber)** via `MethodChannel` + `MainActivity.kt` + `<queries>` para `nostrsigner:`
+- [x] Grafo social **NIP-02 (`kind: 3`)**, abas **Global / Seguindo** no Feed e ação rápida **Silenciar autor (NIP-51 `kind: 10000`)** no `PostCard`
+- [x] Editor de perfil (`kind: 0`, incluindo `nip05` e `lud16` para Zaps) e gerenciador de relays pessoais **NIP-65 (`kind: 10002`)** na aba Perfil
+
+## Fase 8 — Upload Local Blossom (BUD-01/02/03) & Relay Curado Próprio (Concluída)
+- [x] Leitor de imagem local multiplataforma (`LocalFileReader`) com validação por **magic bytes** (PNG/JPEG/WebP/AVIF) + limite de tamanho
+- [x] `BlossomUploadDialog` integrado em `PublishWorkScreen` (capa) e `PublishChapterScreen` (páginas) + mapper **BUD-03 (`kind: 10063`)**
+- [x] Infraestrutura de relay curado próprio em `relay/` (`docker-compose.yml`, `strfry.conf`, plugin `daostream_policy.py` anti-spam + takedown DMCA)
+
 ## Próximos Passos Opcionais
-- [ ] Signer nativo Android **NIP-55 (Amber)** via Intent platform channel
-- [ ] DMs privadas Gift-Wrapped (**NIP-17**) sobre o motor NIP-44 v2 já implementado
-- [ ] Adaptador Drift/SQLite FTS5 implementando `ILocalEventStore` para grandes catálogos
-- [ ] Tela de upload de capítulos (`kind: 35002`) com seleção de imagens e envio direto via `BlossomClient`
+- [ ] Adaptador Drift/SQLite FTS5 implementando `ILocalEventStore` para catálogos com dezenas de milhares de obras
+- [ ] Tela de seleção visual nativa de galeria/arquivos (`file_picker`) ligada ao `BlossomUploadDialog`

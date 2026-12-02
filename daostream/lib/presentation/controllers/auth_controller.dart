@@ -4,9 +4,10 @@ import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/nip07_web_signer.dart';
 import '../../data/services/nip46_bunker_signer.dart';
+import '../../data/services/nip55_android_signer.dart';
 import '../../domain/services/nostr_signer.dart';
 
-enum SignerSource { none, localVault, nip46Bunker, nip07Web }
+enum SignerSource { none, localVault, nip46Bunker, nip07Web, nip55Amber }
 
 class AuthSessionState {
   final NostrSigner? signer;
@@ -94,6 +95,15 @@ class AuthController extends AsyncNotifier<AuthSessionState> {
     state = await AsyncValue.guard(() async {
       final signer = createNip07WebSigner();
       return _sessionFromSigner(signer, SignerSource.nip07Web);
+    });
+  }
+
+  /// Conecta via aplicativo assinador nativo Android **NIP-55 (ex.: Amber)**.
+  Future<void> connectWithNip55Amber() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final signer = Nip55AndroidSigner(nostr: ref.read(nostrInstanceProvider));
+      return _sessionFromSigner(signer, SignerSource.nip55Amber);
     });
   }
 

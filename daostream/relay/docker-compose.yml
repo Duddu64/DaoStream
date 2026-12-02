@@ -1,0 +1,26 @@
+services:
+  strfry:
+    image: dockurr/strfry:latest
+    container_name: daostream-relay
+    restart: unless-stopped
+    ports:
+      - "7777:7777"
+    volumes:
+      - ./strfry.conf:/etc/strfry.conf:ro
+      - ./policy:/etc/strfry-policy:ro
+      - strfry_data:/app/strfry-db
+
+  # Proxy HTTPS/WSS automático (opcional — descomente e ajuste seu domínio em Caddyfile)
+  # caddy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+
+volumes:
+  strfry_data:
+  # caddy_data:

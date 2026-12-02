@@ -5,10 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/observability/relay_telemetry.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/nip07_web_signer.dart';
+import '../../data/services/nip55_android_signer.dart';
 import '../../domain/entities/relay_status.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/edit_profile_sheet.dart';
+import '../widgets/relay_manager_sheet.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -275,6 +278,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ),
                           ),
                         ],
+                        FutureBuilder<bool>(
+                          future: Nip55AndroidSigner.isAvailable(),
+                          builder: (context, snap) {
+                            if (snap.data != true) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.tonalIcon(
+                                  onPressed: () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .connectWithNip55Amber(),
+                                  icon: const Icon(Icons.security_outlined),
+                                  label: const Text(
+                                    'Entrar com Amber (NIP-55 Android)',
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ],
                     );
                   }
@@ -304,6 +328,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
+                          FilledButton.tonalIcon(
+                            onPressed: () {
+                              final existing = ref
+                                  .read(localEventStoreProvider)
+                                  .getProfile(session.pubKeyHex!);
+                              showModalBottomSheet<bool>(
+                                context: context,
+                                isScrollControlled: true,
+                                showDragHandle: true,
+                                builder: (_) => EditProfileSheet(
+                                  initialProfile: existing,
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: const Text('Editar perfil'),
+                          ),
                           OutlinedButton.icon(
                             onPressed: () {
                               Clipboard.setData(ClipboardData(text: npub));
@@ -314,11 +355,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             icon: const Icon(Icons.copy, size: 16),
                             label: const Text('Copiar npub'),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: _showBackupNsecDialog,
-                            icon: const Icon(Icons.shield_outlined, size: 16),
-                            label: const Text('Backup nsec'),
-                          ),
+                          if (session.source == SignerSource.localVault)
+                            OutlinedButton.icon(
+                              onPressed: _showBackupNsecDialog,
+                              icon: const Icon(Icons.shield_outlined, size: 16),
+                              label: const Text('Backup nsec'),
+                            ),
                           TextButton.icon(
                             onPressed: () => ref
                                 .read(authControllerProvider.notifier)
@@ -412,6 +454,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       url: relayUrl,
                       metrics: telemetry.relays[relayUrl],
                     ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      showModalBottomSheet<bool>(
+                        context: context,
+                        isScrollControlled: true,
+                        showDragHandle: true,
+                        builder: (_) => const RelayManagerSheet(),
+                      );
+                    },
+                    icon: const Icon(Icons.hub_outlined, size: 16),
+                    label: const Text('Gerenciar meus relays (NIP-65)'),
+                  ),
                 ],
               ),
             ),

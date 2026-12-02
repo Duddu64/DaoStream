@@ -3,14 +3,18 @@
 /// Extensões customizadas usam a faixa addressable livre `35001–35003`
 /// para evitar colisão com NIP-51 (`kind: 30000` Follow Sets).
 abstract final class NostrKinds {
-  // NIP-01 / NIP-02 / NIP-09 / NIP-18 / NIP-25
+  // NIP-01 / NIP-02 / NIP-09 / NIP-17 / NIP-18 / NIP-25 / NIP-59
   static const int metadata = 0;
   static const int shortTextNote = 1;
   static const int followList = 3;
   static const int eventDeletion = 5;
   static const int repost = 6;
   static const int reaction = 7;
+  static const int seal = 13;
+  static const int directMessage = 14;
   static const int genericRepost = 16;
+  static const int giftWrap = 1059;
+  static const int dmRelayList = 10050;
 
   // NIP-22 / NIP-56 / NIP-32 / NIP-57
   static const int comment = 1111;

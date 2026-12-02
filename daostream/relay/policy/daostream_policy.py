@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+Plugin oficial de writePolicy (JSONL stdin/stdout) para o relay curado DaoStream (strfry).
+
+Regras aplicadas:
+- Aceita kinds do domínio DaoStream (35001 obra, 35002 capítulo, 35003 review) e
+  NIPs essenciais (0, 3, 5, 6, 7, 16, 1059, 1111, 1984, 1985, 9735, 10000, 10002,
+  10050, 10063, 30003, 30023, 30078).
+- Para kind 1 (notas curtas), exige hashtag de domínio (manhua/manhwa/manga/webtoon/murim/daostream)
+  ou referência `a` para obra `35001:` — eliminando ruído/spam global.
+- Bloqueia eventos futuros (> +15 min), payloads excessivos, pubkeys banidas
+  (`blocked_pubkeys.txt`) e coordenadas sob takedown DMCA (`blocked_coords.txt`).
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+MAX_FUTURE_DRIFT_SECONDS = 900
+MAX_CONTENT_LEN = 100_000
+MAX_TAGS = 500
+
+ALLOWED_KINDS = {
+    0,      # NIP-01/24 Metadata
+    3,      # NIP-02 Follow list
+    5,      # NIP-09 Deletion
+    6,      # NIP-18 Repost
+    7,      # NIP-25 Reaction
+    16,     # NIP-18 Generic repost
+    1059,   # NIP-59 Gift Wrap (NIP-17 DMs)
+    1111,   # NIP-22 Comments
+    1984,   # NIP-56 Reports
+    1985,   # NIP-32 Labels
+    9735,   # NIP-57 Zap receipts
+    10000,  # NIP-51 Mute list
+    10002,  # NIP-65 Relay list
+    10050,  # NIP-17 DM relay list
+    10063,  # BUD-03 Blossom server list
+    30003,  # NIP-51 Bookmark sets (Reading lists)
+    30023,  # NIP-23 Long-form reviews/articles
+    30078,  # NIP-78 Encrypted reading progress
+    35001,  # DaoStream Work
+    35002,  # DaoStream Chapter
+    35003,  # DaoStream Review
+}
+
+DOMAIN_HASHTAGS = {
+    "manhua",
+    "manhwa",
+    "manga",
+    "webtoon",
+    "murim",
+    "xianxia",
+    "cultivation",
+    "daostream",
+}
+
+
+def load_blocklist(filename: str) -> set[str]:
+    path = BASE_DIR / filename
+    if not path.exists():
+        return set()
+    entries: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        cleaned = line.strip().lower()
+        if cleaned and not cleaned.startswith("#"):
+            entries.add(cleaned)
+    return entries
+
+
+def evaluate_event(
+    event: dict,
+    *,
+    now_sec: int | None = None,
+    blocked_pubkeys: set[str] | None = None,
+    blocked_coords: set[str] | None = None,
+) -> tuple[str, str]:
+    now = int(time.time()) if now_sec is None else now_sec
+    pub_block = blocked_pubkeys if blocked_pubkeys is not None else set()
+    coord_block = blocked_coords if blocked_coords is not None else set()
+
+    pubkey = str(event.get("pubkey", "")).lower()
+    kind = event.get("kind")
+    created_at = event.get("created_at", 0)
+    content = event.get("content", "")
+    tags = event.get("tags", [])
+
+    if pubkey in pub_block:
+        return ("reject", "blocked: pubkey banned by relay policy")
+
+    if not isinstance(kind, int):
+        return ("reject", "invalid: missing integer kind")
+
+    if isinstance(created_at, int) and created_at > now + MAX_FUTURE_DRIFT_SECONDS:
+        return ("reject", "invalid: created_at too far in the future")
+
+    if not isinstance(content, str) or len(content) > MAX_CONTENT_LEN:
+        return ("reject", "invalid: content exceeds max size")
+
+    if not isinstance(tags, list) or len(tags) > MAX_TAGS:
+        return ("reject", "invalid: tag count exceeds limit")
+
+    # Verifica DMCA / takedown por coordenada addressable (`kind:pubkey:d` ou tag `a`)
+    if 30000 <= kind < 40000:
+        d_tag = next(
+            (str(t[1]).strip() for t in tags if isinstance(t, list) and len(t) >= 2 and t[0] == "d"),
+            "",
+        )
+        coord = f"{kind}:{pubkey}:{d_tag}".lower()
+        if coord in coord_block:
+            return ("reject", "blocked: content removed via takedown policy")
+
+    for tag in tags:
+        if isinstance(tag, list) and len(tag) >= 2 and tag[0] == "a":
+            if str(tag[1]).strip().lower() in coord_block:
+                return ("reject", "blocked: referenced content removed via takedown policy")
+
+    if kind in ALLOWED_KINDS:
+        return ("accept", "")
+
+    if kind == 1:
+        for tag in tags:
+            if not isinstance(tag, list) or len(tag) < 2:
+                continue
+            key, val = tag[0], str(tag[1]).strip().lower()
+            if key == "t" and val in DOMAIN_HASHTAGS:
+                return ("accept", "")
+            if key == "a" and val.startswith("35001:"):
+                return ("accept", "")
+        return ("reject", "blocked: kind 1 must include a DaoStream/manga hashtag or work reference")
+
+    return ("reject", f"blocked: kind {kind} not accepted by DaoStream relay")
+
+
+def main() -> None:
+    blocked_pubkeys = load_blocklist("blocked_pubkeys.txt")
+    blocked_coords = load_blocklist("blocked_coords.txt")
+
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+        if req.get("type") != "new":
+            continue
+
+        event = req.get("event", {})
+        event_id = event.get("id", "")
+        action, msg = evaluate_event(
+            event,
+            blocked_pubkeys=blocked_pubkeys,
+            blocked_coords=blocked_coords,
+        )
+        resp = {"id": event_id, "action": action}
+        if msg:
+            resp["msg"] = msg
+        sys.stdout.write(json.dumps(resp) + "\n")
+        sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,4 +1,5 @@
 import '../../core/nostr/nostr_parsers.dart';
+import '../entities/follow_list.dart';
 import '../entities/moderation.dart';
 import '../entities/reading_list.dart';
 import '../entities/reading_progress.dart';
@@ -31,6 +32,13 @@ abstract interface class ILibraryRepository {
 
   Future<void> saveRelayList({
     required List<RelayEntity> relays,
+    required NostrSigner signer,
+  });
+
+  Stream<FollowListEntity> listenToFollowList(String ownerPubKey);
+
+  Future<void> saveFollowList({
+    required FollowListEntity followList,
     required NostrSigner signer,
   });
 

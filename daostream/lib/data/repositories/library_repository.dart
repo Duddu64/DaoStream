@@ -5,6 +5,7 @@ import 'package:dart_nostr/dart_nostr.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
+import '../../domain/entities/follow_list.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/reading_list.dart';
 import '../../domain/entities/reading_progress.dart';
@@ -13,6 +14,7 @@ import '../../domain/repositories/library_repository.dart';
 import '../../domain/services/nostr_signer.dart';
 import '../datasources/local_event_store.dart';
 import '../datasources/nostr_data_source.dart';
+import '../mappers/follow_list_mapper.dart';
 import '../mappers/moderation_mapper.dart';
 import '../mappers/reading_list_mapper.dart';
 import '../mappers/relay_list_mapper.dart';
@@ -23,6 +25,7 @@ class LibraryRepository implements ILibraryRepository {
   final ReadingListMapper _readingListMapper;
   final ModerationMapper _moderationMapper;
   final RelayListMapper _relayListMapper;
+  final FollowListMapper _followListMapper;
 
   LibraryRepository({
     required INostrDataSource nostrDataSource,
@@ -30,11 +33,13 @@ class LibraryRepository implements ILibraryRepository {
     ReadingListMapper? readingListMapper,
     ModerationMapper? moderationMapper,
     RelayListMapper? relayListMapper,
+    FollowListMapper? followListMapper,
   }) : _nostrDataSource = nostrDataSource,
        _localStore = localStore,
        _readingListMapper = readingListMapper ?? ReadingListMapper(),
        _moderationMapper = moderationMapper ?? ModerationMapper(),
-       _relayListMapper = relayListMapper ?? RelayListMapper();
+       _relayListMapper = relayListMapper ?? RelayListMapper(),
+       _followListMapper = followListMapper ?? FollowListMapper();
 
   @override
   Stream<ReadingListEntity> listenToReadingLists(String ownerPubKey) async* {
@@ -212,6 +217,40 @@ class LibraryRepository implements ILibraryRepository {
       kind: NostrKinds.relayList,
       content: '',
       tags: _relayListMapper.toTags(relays),
+      signer: signer,
+    );
+    _localStore.upsertEvent(event);
+  }
+
+  @override
+  Stream<FollowListEntity> listenToFollowList(String ownerPubKey) async* {
+    final normalized = ownerPubKey.trim().toLowerCase();
+    if (!isValidHex64(normalized)) return;
+
+    await _nostrDataSource.initRelays();
+
+    await for (final event in _nostrDataSource.subscribeFilters([
+      NostrFilter(
+        kinds: const [NostrKinds.followList],
+        authors: [normalized],
+        limit: 1,
+      ),
+    ])) {
+      if (!_localStore.upsertEvent(event)) continue;
+      final parsed = _followListMapper.tryFromNostrEvent(event);
+      if (parsed != null) yield parsed;
+    }
+  }
+
+  @override
+  Future<void> saveFollowList({
+    required FollowListEntity followList,
+    required NostrSigner signer,
+  }) async {
+    final event = await _nostrDataSource.publishEvent(
+      kind: NostrKinds.followList,
+      content: '',
+      tags: _followListMapper.toTags(followList),
       signer: signer,
     );
     _localStore.upsertEvent(event);

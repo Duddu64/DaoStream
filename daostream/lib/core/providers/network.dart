@@ -6,15 +6,18 @@ import '../../data/datasources/local_event_store.dart';
 import '../../data/datasources/nostr_data_source.dart';
 import '../../data/datasources/persistent_local_event_store.dart';
 import '../../data/repositories/feed.dart';
+import '../../data/repositories/interaction_repository.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../data/repositories/profile_repository.dart';
 import '../../data/repositories/work_repository.dart';
 import '../../data/services/auth.dart';
 import '../../data/services/blossom_client.dart';
 import '../../data/services/nip05_verifier.dart';
+import '../../data/services/nip17_dm_service.dart';
 import '../../data/services/outbox_router.dart';
 import '../../data/services/zap_service.dart';
 import '../../domain/repositories/feed_repository.dart';
+import '../../domain/repositories/interaction_repository.dart';
 import '../../domain/repositories/library_repository.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../../domain/repositories/work_repository.dart';
@@ -132,5 +135,18 @@ final libraryRepositoryProvider = Provider<ILibraryRepository>((ref) {
   return LibraryRepository(
     nostrDataSource: ref.read(nostrDataSourceProvider),
     localStore: ref.read(localEventStoreProvider),
+  );
+});
+
+final interactionRepositoryProvider = Provider<IInteractionRepository>((ref) {
+  return InteractionRepository(
+    nostrDataSource: ref.read(nostrDataSourceProvider),
+  );
+});
+
+final nip17DmServiceProvider = Provider<Nip17DmService>((ref) {
+  return Nip17DmService(
+    nostrDataSource: ref.read(nostrDataSourceProvider),
+    validator: ref.read(nostrEventValidatorProvider),
   );
 });

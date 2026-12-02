@@ -11,6 +11,13 @@ abstract interface class IFeedRepository {
     MuteListEntity? activeMuteList,
   });
 
+  Stream<PostEntity> listenToFollowingFeed({
+    required List<String> authors,
+    int limit = 50,
+    DateTime? until,
+    MuteListEntity? activeMuteList,
+  });
+
   Future<void> publishPost({
     required String content,
     required NostrSigner signer,

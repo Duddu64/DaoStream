@@ -29,6 +29,14 @@ class _FakeFeedRepository implements IFeedRepository {
   }) => controller.stream;
 
   @override
+  Stream<PostEntity> listenToFollowingFeed({
+    required List<String> authors,
+    int limit = 50,
+    DateTime? until,
+    MuteListEntity? activeMuteList,
+  }) => controller.stream;
+
+  @override
   Future<void> publishPost({
     required String content,
     required NostrSigner signer,

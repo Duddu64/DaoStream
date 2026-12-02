@@ -1,3 +1,6 @@
+import 'package:dart_nostr/dart_nostr.dart';
+
+import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
@@ -56,6 +59,54 @@ class FeedRepository implements IFeedRepository {
             )) {
           continue;
         }
+      }
+
+      yield post;
+    }
+  }
+
+  @override
+  Stream<PostEntity> listenToFollowingFeed({
+    required List<String> authors,
+    int limit = 50,
+    DateTime? until,
+    MuteListEntity? activeMuteList,
+  }) async* {
+    final normalizedAuthors = authors
+        .map((a) => a.trim().toLowerCase())
+        .where(isValidHex64)
+        .toSet()
+        .toList(growable: false);
+    if (normalizedAuthors.isEmpty) return;
+
+    try {
+      await _nostrDataSource.initRelays();
+    } catch (e, st) {
+      yield* Stream<PostEntity>.error(e, st);
+      return;
+    }
+
+    final seenIds = <String>{};
+    await for (final event in _nostrDataSource.subscribeFilters([
+      NostrFilter(
+        kinds: const [NostrKinds.shortTextNote],
+        authors: normalizedAuthors,
+        limit: limit,
+        until: until,
+      ),
+    ])) {
+      _localStore?.upsertEvent(event);
+      final post = _postMapper.tryFromNostrEvent(event);
+      if (post == null || !seenIds.add(post.id)) continue;
+
+      if (activeMuteList != null &&
+          (activeMuteList.isPubKeyMuted(post.authorPubKey) ||
+              activeMuteList.isEventMuted(post.id) ||
+              activeMuteList.matchesContentOrTags(
+                post.content,
+                post.tags.map((t) => t.name),
+              ))) {
+        continue;
       }
 
       yield post;

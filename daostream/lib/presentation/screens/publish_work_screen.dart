@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/local_file_reader.dart';
 import '../../domain/entities/genre.dart';
 import '../../domain/entities/genre_taxonomy.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
+import '../widgets/blossom_upload_dialog.dart';
 
 /// Formulário para criadores e curadores publicarem uma obra (`kind: 35001` — `daostream.work.v1`).
 class PublishWorkScreen extends ConsumerStatefulWidget {
@@ -32,8 +34,23 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
   ReadingDirection _readingDir = ReadingDirection.vertical;
   WorkStatus _status = WorkStatus.ongoing;
   final Set<String> _selectedGenreSlugs = {'action'};
+  MediaAsset? _uploadedCoverAsset;
   bool _isNsfw = false;
   bool _submitting = false;
+
+  Future<void> _uploadCoverToBlossom() async {
+    final asset = await showDialog<MediaAsset>(
+      context: context,
+      builder: (_) => const BlossomUploadDialog(
+        title: 'Enviar capa para Blossom',
+      ),
+    );
+    if (asset == null || !mounted) return;
+    setState(() {
+      _uploadedCoverAsset = asset;
+      _coverUrlController.text = asset.url;
+    });
+  }
 
   @override
   void dispose() {
@@ -103,7 +120,9 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
           : [CreatorCredit(name: _authorController.text.trim())],
       summary: _summaryController.text.trim(),
       extendedSynopsis: _summaryController.text.trim(),
-      cover: coverUrl != null ? MediaAsset(url: coverUrl) : null,
+      cover: _uploadedCoverAsset?.url == coverUrl
+          ? _uploadedCoverAsset
+          : (coverUrl != null ? MediaAsset(url: coverUrl) : null),
       genres: _selectedGenreSlugs
           .map(GenreTaxonomy.toCanonicalGenre)
           .whereType<GenreEntity>()
@@ -250,6 +269,17 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
                     : 'Use uma URL https:// pública válida.';
               },
             ),
+            if (isLocalFileUploadSupported) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: _uploadCoverToBlossom,
+                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                  label: const Text('Enviar capa via Blossom'),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextFormField(
               controller: _officialLinkController,

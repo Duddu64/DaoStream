@@ -3,7 +3,45 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/network.dart';
+import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
+import 'auth_controller.dart';
+
+enum FeedTimelineMode { global, following }
+
+class FeedTimelineModeNotifier extends Notifier<FeedTimelineMode> {
+  @override
+  FeedTimelineMode build() => FeedTimelineMode.global;
+
+  void setMode(FeedTimelineMode mode) => state = mode;
+}
+
+final feedTimelineModeProvider =
+    NotifierProvider<FeedTimelineModeNotifier, FeedTimelineMode>(
+      FeedTimelineModeNotifier.new,
+    );
+
+class MutedPubKeysNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const <String>{};
+
+  void mutePubKey(String pubkey) {
+    final normalized = pubkey.trim().toLowerCase();
+    if (state.contains(normalized)) return;
+    state = Set.unmodifiable({...state, normalized});
+  }
+
+  void unmutePubKey(String pubkey) {
+    final normalized = pubkey.trim().toLowerCase();
+    if (!state.contains(normalized)) return;
+    state = Set.unmodifiable(state.where((p) => p != normalized));
+  }
+}
+
+final mutedPubKeysProvider =
+    NotifierProvider<MutedPubKeysNotifier, Set<String>>(
+      MutedPubKeysNotifier.new,
+    );
 
 /// Tempo máximo de espera pelo primeiro evento antes de sair do estado de loading.
 final feedInitialTimeoutProvider = Provider<Duration>(
@@ -23,12 +61,46 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     return _startSubscription();
   }
 
-  Future<List<PostEntity>> _startSubscription() {
+  Future<List<PostEntity>> _startSubscription() async {
     _cleanup();
     _postsById.clear();
 
     final feedRepository = ref.watch(feedRepositoryProvider);
+    final mode = ref.watch(feedTimelineModeProvider);
+    final mutedPubKeys = ref.watch(mutedPubKeysProvider);
     final initialTimeout = ref.read(feedInitialTimeoutProvider);
+
+    final activeMuteList = mutedPubKeys.isEmpty
+        ? null
+        : MuteListEntity(
+            ownerPubKey: '',
+            mutedPubKeys: mutedPubKeys,
+            updatedAt: DateTime.now().toUtc(),
+          );
+
+    Stream<PostEntity> stream;
+    if (mode == FeedTimelineMode.following) {
+      final session = ref.read(authControllerProvider).value;
+      if (session == null || !session.isAuthenticated) {
+        return const <PostEntity>[];
+      }
+      final followList = await ref
+          .read(libraryRepositoryProvider)
+          .listenToFollowList(session.pubKeyHex!)
+          .first
+          .timeout(initialTimeout, onTimeout: () => throw TimeoutException(''));
+      final authors = followList.followedPubKeys.toList(growable: false);
+      if (authors.isEmpty) return const <PostEntity>[];
+      stream = feedRepository.listenToFollowingFeed(
+        authors: authors,
+        activeMuteList: activeMuteList,
+      );
+    } else {
+      stream = feedRepository.listenToManhuaFeed(
+        activeMuteList: activeMuteList,
+      );
+    }
+
     final initialLoad = Completer<List<PostEntity>>();
 
     void completeIfPending(List<PostEntity> items) {
@@ -41,8 +113,9 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
       completeIfPending(_sortedSnapshot());
     });
 
-    _subscription = feedRepository.listenToManhuaFeed().listen(
+    _subscription = stream.listen(
       (post) {
+        if (mutedPubKeys.contains(post.authorPubKey.toLowerCase())) return;
         final isNew = !_postsById.containsKey(post.id);
         _postsById[post.id] = post;
         if (!isNew) return;

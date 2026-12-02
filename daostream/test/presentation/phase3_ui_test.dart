@@ -4,6 +4,7 @@ import 'package:daostream/core/providers/network.dart';
 import 'package:daostream/data/datasources/cache_persistence_stub.dart';
 import 'package:daostream/domain/entities/chapter.dart';
 import 'package:daostream/domain/entities/chapter_comment.dart';
+import 'package:daostream/domain/entities/follow_list.dart';
 import 'package:daostream/domain/entities/genre_taxonomy.dart';
 import 'package:daostream/domain/entities/moderation.dart';
 import 'package:daostream/domain/entities/post.dart';
@@ -103,6 +104,14 @@ class _FakeFeedRepo implements IFeedRepository {
   @override
   Stream<PostEntity> listenToManhuaFeed({
     List<String> hashtags = const ['manhua', 'manga', 'webtoon'],
+    int limit = 50,
+    DateTime? until,
+    MuteListEntity? activeMuteList,
+  }) => const Stream<PostEntity>.empty();
+
+  @override
+  Stream<PostEntity> listenToFollowingFeed({
+    required List<String> authors,
     int limit = 50,
     DateTime? until,
     MuteListEntity? activeMuteList,
@@ -243,6 +252,16 @@ class _FakeLibraryRepo implements ILibraryRepository {
   @override
   Future<void> saveRelayList({
     required List<RelayEntity> relays,
+    required NostrSigner signer,
+  }) async {}
+
+  @override
+  Stream<FollowListEntity> listenToFollowList(String ownerPubKey) =>
+      const Stream<FollowListEntity>.empty();
+
+  @override
+  Future<void> saveFollowList({
+    required FollowListEntity followList,
     required NostrSigner signer,
   }) async {}
 

@@ -12,6 +12,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/work_detail_controller.dart';
 import '../widgets/spoiler_shield.dart';
+import 'publish_chapter_screen.dart';
 import 'reader_screen.dart';
 
 class WorkDetailScreen extends ConsumerStatefulWidget {
@@ -285,62 +286,88 @@ class _ChaptersTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return chaptersAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(child: Text('Erro ao carregar capítulos: $err')),
-      data: (chapters) {
-        if (chapters.isEmpty) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('Nenhum capítulo publicado para esta obra ainda.'),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PublishChapterScreen(work: work),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.add_box_outlined),
+              label: const Text('Publicar capítulo (kind 35002)'),
             ),
-          );
-        }
+          ),
+        ),
+        Expanded(
+          child: chaptersAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (err, _) =>
+                Center(child: Text('Erro ao carregar capítulos: $err')),
+            data: (chapters) {
+              if (chapters.isEmpty) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Nenhum capítulo publicado para esta obra ainda.',
+                    ),
+                  ),
+                );
+              }
 
-        return ListView.separated(
-          padding: const EdgeInsets.all(12),
-          itemCount: chapters.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (context, index) {
-            final chapter = chapters[index];
-            final isRead = readChapters.contains(chapter.chapterNumberRaw);
-            final sourceLabel = switch (chapter.sourceType) {
-              ChapterSourceType.creatorOriginal => 'Original',
-              ChapterSourceType.officialLink => 'Oficial',
-              ChapterSourceType.communityScanlation => 'Scan',
-            };
+              return ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: chapters.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final chapter = chapters[index];
+                  final isRead = readChapters.contains(chapter.chapterNumberRaw);
+                  final sourceLabel = switch (chapter.sourceType) {
+                    ChapterSourceType.creatorOriginal => 'Original',
+                    ChapterSourceType.officialLink => 'Oficial',
+                    ChapterSourceType.communityScanlation => 'Scan',
+                  };
 
-            return Card(
-              child: ListTile(
-                leading: Icon(
-                  isRead ? Icons.check_circle : Icons.menu_book_outlined,
-                ),
-                title: Text(
-                  'Cap. ${chapter.chapterNumberRaw} — ${chapter.title}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${chapter.language} • $sourceLabel${chapter.groupName != null ? ' • ${chapter.groupName}' : ''}',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ReaderScreen(
-                        work: work,
-                        chapter: chapter,
-                        allChapters: chapters,
+                  return Card(
+                    child: ListTile(
+                      leading: Icon(
+                        isRead ? Icons.check_circle : Icons.menu_book_outlined,
                       ),
+                      title: Text(
+                        'Cap. ${chapter.chapterNumberRaw} — ${chapter.title}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${chapter.language} • $sourceLabel${chapter.groupName != null ? ' • ${chapter.groupName}' : ''}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ReaderScreen(
+                              work: work,
+                              chapter: chapter,
+                              allChapters: chapters,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   );
                 },
-              ),
-            );
-          },
-        );
-      },
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
