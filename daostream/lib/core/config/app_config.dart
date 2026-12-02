@@ -1,0 +1,111 @@
+import '../nostr/nostr_kinds.dart';
+import '../nostr/nostr_parsers.dart';
+
+enum AppEnvironment { dev, staging, prod }
+
+/// Configuração centralizada por ambiente via `--dart-define`.
+///
+/// Exemplo de build:
+/// `flutter run --dart-define=APP_ENV=prod --dart-define=NOSTR_RELAYS=wss://relay.daostream.app,wss://nos.lol --dart-define=BLOSSOM_SERVERS=https://blossom.daostream.app`
+class AppConfig {
+  static const String _envName = String.fromEnvironment(
+    'APP_ENV',
+    defaultValue: 'dev',
+  );
+  static const String _envBlossomServers = String.fromEnvironment(
+    'BLOSSOM_SERVERS',
+  );
+  static const int _envMaxImageCacheMb = int.fromEnvironment(
+    'MAX_IMAGE_CACHE_MB',
+    defaultValue: 80,
+  );
+  static const int _envMaxDecodedWidthPx = int.fromEnvironment(
+    'MAX_DECODED_IMAGE_WIDTH_PX',
+    defaultValue: 1440,
+  );
+
+  static const List<String> defaultBlossomServers = <String>[
+    'https://blossom.primal.net',
+    'https://cdn.satellite.earth',
+  ];
+
+  final AppEnvironment environment;
+  final List<String> bootstrapRelays;
+  final List<String> blossomServers;
+  final int maxImageCacheBytes;
+  final int maxImageCacheEntries;
+  final int maxDecodedImageWidthPx;
+  final Duration cacheFlushDebounce;
+  final bool enableVerboseLogs;
+
+  const AppConfig({
+    required this.environment,
+    required this.bootstrapRelays,
+    required this.blossomServers,
+    required this.maxImageCacheBytes,
+    required this.maxImageCacheEntries,
+    required this.maxDecodedImageWidthPx,
+    required this.cacheFlushDebounce,
+    required this.enableVerboseLogs,
+  });
+
+  factory AppConfig.fromEnvironment() {
+    return AppConfig.fromValues(
+      envName: _envName,
+      relaysCsv: null,
+      blossomCsv: _envBlossomServers,
+      maxImageCacheMb: _envMaxImageCacheMb,
+      maxDecodedWidthPx: _envMaxDecodedWidthPx,
+    );
+  }
+
+  factory AppConfig.fromValues({
+    required String envName,
+    String? relaysCsv,
+    String? blossomCsv,
+    int maxImageCacheMb = 80,
+    int maxDecodedWidthPx = 1440,
+  }) {
+    final env = switch (envName.trim().toLowerCase()) {
+      'prod' || 'production' => AppEnvironment.prod,
+      'staging' || 'stage' => AppEnvironment.staging,
+      _ => AppEnvironment.dev,
+    };
+
+    final relays = relaysCsv != null && relaysCsv.trim().isNotEmpty
+        ? relaysCsv
+              .split(',')
+              .map((e) => e.trim())
+              .where((e) => e.startsWith('wss://'))
+              .toSet()
+              .toList(growable: false)
+        : NostrRelayConfig.resolveBootstrapRelays();
+
+    final blossoms = blossomCsv != null && blossomCsv.trim().isNotEmpty
+        ? blossomCsv
+              .split(',')
+              .map(NostrUrlValidator.sanitizeHttpsUrl)
+              .whereType<String>()
+              .toSet()
+              .toList(growable: false)
+        : defaultBlossomServers;
+
+    final safeCacheMb = maxImageCacheMb.clamp(20, 256);
+    final safeMaxWidth = maxDecodedWidthPx.clamp(480, 2560);
+
+    return AppConfig(
+      environment: env,
+      bootstrapRelays: relays.isEmpty
+          ? NostrRelayConfig.defaultRelays
+          : List.unmodifiable(relays),
+      blossomServers: blossoms.isEmpty
+          ? defaultBlossomServers
+          : List.unmodifiable(blossoms),
+      maxImageCacheBytes: safeCacheMb * 1024 * 1024,
+      maxImageCacheEntries: 120,
+      maxDecodedImageWidthPx: safeMaxWidth,
+      cacheFlushDebounce: const Duration(seconds: 2),
+      enableVerboseLogs: env != AppEnvironment.prod,
+    );
+  }
+}

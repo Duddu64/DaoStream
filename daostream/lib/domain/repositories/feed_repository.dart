@@ -1,0 +1,21 @@
+import '../../core/nostr/nostr_parsers.dart';
+import '../entities/moderation.dart';
+import '../entities/post.dart';
+import '../services/nostr_signer.dart';
+
+abstract interface class IFeedRepository {
+  Stream<PostEntity> listenToManhuaFeed({
+    List<String> hashtags = const ['manhua', 'manga', 'webtoon'],
+    int limit = 50,
+    DateTime? until,
+    MuteListEntity? activeMuteList,
+  });
+
+  Future<void> publishPost({
+    required String content,
+    required NostrSigner signer,
+    List<String> hashtags = const ['manhua'],
+    AddressableCoordinate? referencedWork,
+    String? spoilerWarning,
+  });
+}

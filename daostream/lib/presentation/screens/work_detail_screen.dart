@@ -1,0 +1,727 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/nostr/nostr_kinds.dart';
+import '../../core/nostr/nostr_parsers.dart';
+import '../../core/providers/network.dart';
+import '../../domain/entities/chapter.dart';
+import '../../domain/entities/reading_list.dart';
+import '../../domain/entities/review.dart';
+import '../../domain/entities/work.dart';
+import '../controllers/auth_controller.dart';
+import '../controllers/library_controller.dart';
+import '../controllers/work_detail_controller.dart';
+import '../widgets/spoiler_shield.dart';
+import 'reader_screen.dart';
+
+class WorkDetailScreen extends ConsumerStatefulWidget {
+  final WorkEntity work;
+
+  const WorkDetailScreen({super.key, required this.work});
+
+  @override
+  ConsumerState<WorkDetailScreen> createState() => _WorkDetailScreenState();
+}
+
+class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectReadingStatus() async {
+    final currentCategory = ref
+        .read(libraryControllerProvider)
+        .categoryOf(widget.work.coordinate);
+
+    final selected = await showModalBottomSheet<ReadingListCategory>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final cat in const [
+              ReadingListCategory.reading,
+              ReadingListCategory.planToRead,
+              ReadingListCategory.completed,
+              ReadingListCategory.onHold,
+              ReadingListCategory.dropped,
+            ])
+              ListTile(
+                leading: Icon(
+                  currentCategory == cat
+                      ? Icons.check_circle
+                      : Icons.bookmark_border,
+                ),
+                title: Text(cat.defaultTitle),
+                onTap: () => Navigator.of(ctx).pop(cat),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (selected == null) return;
+    await ref
+        .read(libraryControllerProvider.notifier)
+        .setWorkStatusCategory(widget.work, selected);
+  }
+
+  void _openReviewComposer() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ReviewComposerSheet(work: widget.work),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final work = widget.work;
+    final theme = Theme.of(context);
+    final library = ref.watch(libraryControllerProvider);
+    final statusCategory = library.categoryOf(work.coordinate);
+    final isFav = library.isFavorite(work.coordinate);
+    final progress = library.progressFor(work.coordinate);
+
+    final chaptersAsync = ref.watch(workChaptersProvider(work.coordinate));
+    final reviewsAsync = ref.watch(workReviewsProvider(work.coordinate));
+    final commentsAsync = ref.watch(addressCommentsProvider(work.coordinate));
+
+    final reviews = reviewsAsync.value ?? const <ReviewEntity>[];
+    final avgScore = reviews.isEmpty
+        ? null
+        : reviews.fold<double>(0, (s, r) => s + r.normalizedScore10) /
+              reviews.length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(work.title),
+        actions: [
+          IconButton(
+            tooltip: isFav ? 'Remover dos favoritos' : 'Favoritar',
+            icon: Icon(isFav ? Icons.favorite : Icons.favorite_border),
+            onPressed: () => ref
+                .read(libraryControllerProvider.notifier)
+                .setWorkStatusCategory(work, ReadingListCategory.favorites),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 96,
+                    height: 136,
+                    child: work.coverUrl.isNotEmpty
+                        ? Image.network(
+                            work.coverUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: theme.colorScheme.surfaceContainerHighest,
+                              child: const Icon(Icons.auto_stories),
+                            ),
+                          )
+                        : Container(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            child: const Icon(Icons.auto_stories),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        work.title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (work.altTitles.isNotEmpty)
+                        Text(
+                          work.altTitles.first.title,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Chip(
+                            label: Text(work.workType.name.toUpperCase()),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Chip(
+                            label: Text(work.status.name),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          if (avgScore != null)
+                            Chip(
+                              avatar: const Icon(Icons.star, size: 15),
+                              label: Text(
+                                '${avgScore.toStringAsFixed(1)} (${reviews.length})',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: _selectReadingStatus,
+                            icon: const Icon(Icons.bookmark_add_outlined),
+                            label: Text(
+                              statusCategory?.defaultTitle ?? 'Na biblioteca',
+                            ),
+                          ),
+                          if (progress?.lastChapterNumber != null)
+                            Chip(
+                              avatar: const Icon(Icons.history, size: 15),
+                              label: Text('Cap. ${progress!.lastChapterNumber}'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (work.summary.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                work.summary,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          if (work.genres.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: SizedBox(
+                height: 32,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: work.genres.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (_, idx) => Chip(
+                    label: Text(work.genres[idx].name),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ),
+            ),
+          TabBar(
+            controller: _tabController,
+            tabs: const [
+              Tab(text: 'Capítulos'),
+              Tab(text: 'Reviews'),
+              Tab(text: 'Discussão'),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _ChaptersTab(
+                  work: work,
+                  chaptersAsync: chaptersAsync,
+                  readChapters: progress?.readChapters ?? const {},
+                ),
+                _ReviewsTab(
+                  reviewsAsync: reviewsAsync,
+                  onWriteReview: _openReviewComposer,
+                ),
+                _WorkDiscussionTab(
+                  workCoordinate: work.coordinate,
+                  commentsAsync: commentsAsync,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChaptersTab extends StatelessWidget {
+  final WorkEntity work;
+  final AsyncValue<List<ChapterEntity>> chaptersAsync;
+  final Set<String> readChapters;
+
+  const _ChaptersTab({
+    required this.work,
+    required this.chaptersAsync,
+    required this.readChapters,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return chaptersAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (err, _) => Center(child: Text('Erro ao carregar capítulos: $err')),
+      data: (chapters) {
+        if (chapters.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('Nenhum capítulo publicado para esta obra ainda.'),
+            ),
+          );
+        }
+
+        return ListView.separated(
+          padding: const EdgeInsets.all(12),
+          itemCount: chapters.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemBuilder: (context, index) {
+            final chapter = chapters[index];
+            final isRead = readChapters.contains(chapter.chapterNumberRaw);
+            final sourceLabel = switch (chapter.sourceType) {
+              ChapterSourceType.creatorOriginal => 'Original',
+              ChapterSourceType.officialLink => 'Oficial',
+              ChapterSourceType.communityScanlation => 'Scan',
+            };
+
+            return Card(
+              child: ListTile(
+                leading: Icon(
+                  isRead ? Icons.check_circle : Icons.menu_book_outlined,
+                ),
+                title: Text(
+                  'Cap. ${chapter.chapterNumberRaw} — ${chapter.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${chapter.language} • $sourceLabel${chapter.groupName != null ? ' • ${chapter.groupName}' : ''}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ReaderScreen(
+                        work: work,
+                        chapter: chapter,
+                        allChapters: chapters,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _ReviewsTab extends StatelessWidget {
+  final AsyncValue<List<ReviewEntity>> reviewsAsync;
+  final VoidCallback onWriteReview;
+
+  const _ReviewsTab({
+    required this.reviewsAsync,
+    required this.onWriteReview,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: onWriteReview,
+              icon: const Icon(Icons.rate_review_outlined),
+              label: const Text('Escrever ou editar minha review (kind 35003)'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: reviewsAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (err, _) => Center(child: Text('Erro: $err')),
+            data: (reviews) {
+              if (reviews.isEmpty) {
+                return const Center(
+                  child: Text('Nenhuma review publicada ainda.'),
+                );
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: reviews.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final review = reviews[index];
+                  final body = Text(review.content);
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  Nip19Helper.formatShortPubKey(
+                                    review.authorPubKey,
+                                  ),
+                                  style: Theme.of(context).textTheme.labelMedium,
+                                ),
+                              ),
+                              Chip(
+                                avatar: const Icon(Icons.star, size: 15),
+                                label: Text(
+                                  '${review.normalizedScore10.toStringAsFixed(1)}/10',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (review.hasSpoilerWarning)
+                            SpoilerShield(
+                              warning: review.spoilerWarning!,
+                              child: body,
+                            )
+                          else
+                            body,
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WorkDiscussionTab extends ConsumerStatefulWidget {
+  final AddressableCoordinate workCoordinate;
+  final AsyncValue<List<dynamic>> commentsAsync;
+
+  const _WorkDiscussionTab({
+    required this.workCoordinate,
+    required this.commentsAsync,
+  });
+
+  @override
+  ConsumerState<_WorkDiscussionTab> createState() => _WorkDiscussionTabState();
+}
+
+class _WorkDiscussionTabState extends ConsumerState<_WorkDiscussionTab> {
+  final _textController = TextEditingController();
+  bool _spoiler = false;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty) return;
+
+    final session = ref.read(authControllerProvider).value;
+    if (session == null || !session.isAuthenticated) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Entre com uma conta NOSTR na aba Perfil para comentar.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _sending = true);
+    try {
+      await ref.read(workRepositoryProvider).publishComment(
+        rootAddress: widget.workCoordinate,
+        content: text,
+        signer: session.signer!,
+        spoilerWarning: _spoiler ? 'Spoiler da obra' : null,
+      );
+      _textController.clear();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao publicar comentário: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final commentsAsync = ref.watch(
+      addressCommentsProvider(widget.workCoordinate),
+    );
+
+    return Column(
+      children: [
+        Expanded(
+          child: commentsAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (err, _) => Center(child: Text('Erro: $err')),
+            data: (comments) {
+              if (comments.isEmpty) {
+                return const Center(
+                  child: Text('Inicie a discussão sobre esta obra (NIP-22).'),
+                );
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: comments.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final c = comments[index];
+                  final body = Text(c.content);
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            Nip19Helper.formatShortPubKey(c.authorPubKey),
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                          const SizedBox(height: 6),
+                          if (c.hasSpoilerWarning)
+                            SpoilerShield(
+                              warning: c.spoilerWarning!,
+                              child: body,
+                            )
+                          else
+                            body,
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                FilterChip(
+                  label: const Text('Spoiler'),
+                  selected: _spoiler,
+                  onSelected: (v) => setState(() => _spoiler = v),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _textController,
+                    decoration: const InputDecoration(
+                      hintText: 'Escrever comentário...',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: _sending ? null : _submit,
+                  icon: const Icon(Icons.send_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReviewComposerSheet extends ConsumerStatefulWidget {
+  final WorkEntity work;
+
+  const _ReviewComposerSheet({required this.work});
+
+  @override
+  ConsumerState<_ReviewComposerSheet> createState() =>
+      _ReviewComposerSheetState();
+}
+
+class _ReviewComposerSheetState extends ConsumerState<_ReviewComposerSheet> {
+  final _contentController = TextEditingController();
+  double _rating = 8.0;
+  ReviewVerdict _verdict = ReviewVerdict.recommended;
+  bool _hasSpoiler = false;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _contentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _publish() async {
+    final session = ref.read(authControllerProvider).value;
+    if (session == null || !session.isAuthenticated) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Entre com uma conta NOSTR na aba Perfil para avaliar.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _submitting = true);
+    try {
+      final review = ReviewEntity(
+        id: '',
+        coordinate: AddressableCoordinate(
+          kind: NostrKinds.daoStreamReview,
+          pubkey: session.pubKeyHex!,
+          identifier: 'review:${widget.work.coordinate.toTagValue()}',
+        ),
+        workCoordinate: widget.work.coordinate,
+        externalIds: widget.work.externalIds,
+        authorPubKey: session.pubKeyHex!,
+        rating: _rating,
+        verdict: _verdict,
+        content: _contentController.text.trim(),
+        spoilerWarning: _hasSpoiler ? 'Contém spoilers' : null,
+        createdAt: DateTime.now().toUtc(),
+      );
+      await ref.read(workRepositoryProvider).publishReview(
+        review: review,
+        signer: session.signer!,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Falha ao publicar review: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + bottomInset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Avaliar ${widget.work.title}',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text('Nota: ${_rating.toStringAsFixed(1)}/10'),
+              Expanded(
+                child: Slider(
+                  value: _rating,
+                  min: 0,
+                  max: 10,
+                  divisions: 20,
+                  onChanged: (v) => setState(() => _rating = v),
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Recomendo'),
+                selected: _verdict == ReviewVerdict.recommended,
+                onSelected: (_) =>
+                    setState(() => _verdict = ReviewVerdict.recommended),
+              ),
+              ChoiceChip(
+                label: const Text('Misto'),
+                selected: _verdict == ReviewVerdict.mixed,
+                onSelected: (_) =>
+                    setState(() => _verdict = ReviewVerdict.mixed),
+              ),
+              ChoiceChip(
+                label: const Text('Não recomendo'),
+                selected: _verdict == ReviewVerdict.notRecommended,
+                onSelected: (_) =>
+                    setState(() => _verdict = ReviewVerdict.notRecommended),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _contentController,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: 'Escreva sua análise sobre arte, enredo, personagens...',
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Contém spoilers (NIP-36)'),
+            value: _hasSpoiler,
+            onChanged: (v) => setState(() => _hasSpoiler = v),
+          ),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _submitting ? null : _publish,
+              child: Text(_submitting ? 'Publicando...' : 'Publicar review'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

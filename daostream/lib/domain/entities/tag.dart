@@ -1,9 +1,17 @@
 class TagEntity {
-  final String id; // Pode ser a propria tag tratada
-  final String name; 
+  final String id;
+  final String name;
 
-  TagEntity({
+  const TagEntity({
     required this.id,
     required this.name,
   });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TagEntity && id == other.id && name == other.name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
 }

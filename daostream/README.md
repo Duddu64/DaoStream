@@ -1,163 +1,76 @@
-# daostream
+# DaoStream
 
-## Visão geral
-**daostream** é um app Flutter (com Riverpod) que consome dados do **protocolo Nostr** para montar fluxos (feeds) de conteúdo.
-
-Neste repositório, a base foi estruturada para ficar escalável:
-- **DataSource (infra/protocolo)**: comunicação com Nostr (relays, subscribe, publish)
-- **Mappers (decodificação)**: convertem `NostrEvent` (tags/kinds) para entidades do domínio
-- **Repository (casca de domínio)**: aplica regras e expõe streams prontos para a camada de apresentação
-- **Providers (DI)**: wiring com Riverpod
-
-> Observação: a camada de UI ainda é um protótipo (existe estrutura de pastas, mas não há telas completas no momento).
+Rede social descentralizada construída em **Flutter + Riverpod** sobre o protocolo **NOSTR**, voltada para leitores e criadores de **mangás, manhwas, manhuas e webtoons**.
 
 ---
 
-## Conceito do app (o que ele faz)
-1. Inicializa comunicação com relays Nostr.
-2. Cria uma subscription filtrada (ex.: kinds e tags relevantes para “manhua”).
-3. Recebe eventos em stream.
-4. Decodifica `event.tags` para construir entidades de domínio.
-5. Exibe/propaga o resultado via repository para consumo na UI.
+## Arquitetura & Protocolo NOSTR
 
-Atualmente:
-- Existe suporte a **feed de posts** via `FeedRepository.listenToManhuaFeed()`.
-- A decodificação principal está em `PostMapper`.
+### NIPs & Specs suportados
+- **NIP-01**: eventos, verificação criptográfica completa (**SHA-256 `id` + assinatura Schnorr BIP-340**), resolução *replaceable* e *addressable* (`kind:pubkey:d`).
+- **NIP-05**: verificação DNS (`/.well-known/nostr.json` com `followRedirects = false` e cache TTL).
+- **NIP-09 (`kind: 5`)**: reconciliação de deleções verificando autoria (`pubkey` original).
+- **NIP-10**: parsing de threads (`root` / `reply` / `mention` + fallback posicional).
+- **NIP-19**: codificação/decodificação `npub1...` e `nsec1...`.
+- **NIP-22 (`kind: 1111`)**: discussões por obra e por capítulo sem poluir o feed global `kind: 1`.
+- **NIP-24 (`kind: 0`)**: metadados estendidos de perfil (`display_name`, `banner`, `lud16`, `website`, `nip05`).
+- **NIP-31 (`alt`) & NIP-32 (`L`/`l`)**: compatibilidade com outros clientes e labels de avaliação.
+- **NIP-36 (`content-warning`)**: proteção interativa contra spoilers e conteúdo sensível.
+- **NIP-51 (`kind: 10000` / `30003`)**: Mute List e Listas de Leitura (*Lendo agora, Pretendo ler, Concluídos, Em pausa, Abandonados, Favoritos*).
+- **NIP-56 (`kind: 1984`)**: denúncias de spam, NSFW, DMCA/copyright e abuso.
+- **NIP-65 (`kind: 10002`)**: Relay List Metadata e roteador Outbox/Inbox.
+- **NIP-73 (`i`)**: identificadores externos (AniList, MAL, MangaDex) para evitar duplicação de obras.
+- **NIP-78 (`kind: 30078`)**: payload versionado de progresso de leitura.
+- **NIP-92 (`imeta`) & Blossom (BUD-01/02/03, `kind: 24242`)**: upload por hash SHA-256, espelhamento multi-servidor e fallback automático de mirrors no leitor.
 
----
-
-## Arquitetura atual (pastas e responsabilidades)
-
-### `lib/core/providers/`
-- **`network.dart`**: registra instâncias no Riverpod (DI).
-  - `nostrInstanceProvider`
-  - `authServiceProvider`
-  - `nostrDataSourceProvider`
-  - `feedRepositoryProvider`
-
-### `lib/data/datasources/`
-- **`nostr_data_source.dart`**: camada de infra com responsabilidades de:
-  - `initRelays()`
-  - `subscribeManhuaContent()`
-  - `publishPost()`
-
-### `lib/data/mappers/`
-- **`post_mapper.dart`**: `NostrEvent -> PostEntity` (parse de tags: `t`, `e`, `a` etc.)
-- **`manhua_mapper.dart`**: `NostrEvent -> ManhuaEntity`
-
-### `lib/data/repositories/`
-- **`feed.dart`**: expõe `Stream<PostEntity>` já mapeado para o domínio.
-
-### `lib/data/services/`
-- **`auth.dart`**: geração/armazenamento de chaves Nostr com `flutter_secure_storage`.
-- (Existe também `services/nostr.dart` legado/protótipo; o caminho recomendado daqui pra frente é usar `NostrDataSource`.
-  Se desejar, a refatoração pode remover/limpar o service legado após completar a migração.)
-
-### `lib/domain/entities/`
-Entidades imutáveis com campos centrais para o app:
-- `PostEntity`
-- `ManhuaEntity` (e demais entidades já existentes).
+### Extensões Customizadas DaoStream (Addressable `35001–35003`)
+Para evitar colisão com **NIP-51 (`kind: 30000` Follow Sets)**, o domínio utiliza a faixa livre:
+- `kind: 35001` (`daostream.work.v1`) — Obra (mangá/manhwa/manhua/webtoon/oneshot)
+- `kind: 35002` (`daostream.chapter.v1`) — Capítulo (`creator_original` | `official_link` | `community_scanlation`)
+- `kind: 35003` (`daostream.review.v1`) — Review editável (1 voto por autor/obra)
 
 ---
 
-## Como rodar (dev)
-1. Requisitos:
-   - Flutter instalado
-   - Dispositivo/emulador
-2. Instale dependências:
-   - `flutter pub get`
-3. Rode:
-   - `flutter run`
+## Estrutura de Pastas
+
+```text
+lib/
+├── core/
+│   ├── config/          # AppConfig por ambiente (--dart-define)
+│   ├── nostr/           # NostrKinds, parsers NIP-10/19/92, NostrEventValidator
+│   ├── observability/   # AppLogger (ring buffer) e RelayTelemetry
+│   ├── performance/     # ImageMemoryTuning (ImageCache + cacheWidth)
+│   └── providers/       # Wiring DI com Riverpod
+├── domain/
+│   ├── entities/        # Work, Chapter, Review, ReadingList, ReadingProgress, Post, Profile, Moderation, GenreTaxonomy
+│   ├── repositories/    # Interfaces (IFeedRepository, IWorkRepository, IProfileRepository, ILibraryRepository)
+│   └── services/        # Abstração NostrSigner (LocalNostrSigner)
+├── data/
+│   ├── datasources/     # NostrDataSource, IndexedLocalEventStore, PersistentLocalEventStore (IO + Web stub)
+│   ├── mappers/         # Mappers bidirecionais de todos os kinds
+│   ├── repositories/    # Implementações offline-first
+│   └── services/        # AuthService, Nip05Verifier, BlossomClient, OutboxRouter
+└── presentation/
+    ├── controllers/     # Feed, Catalog, WorkDetail, Library, Profile, Auth, Theme
+    ├── screens/         # AppShell (responsivo), Feed, Catalog, WorkDetail, Reader (Vertical/RTL/LTR), Library, Profile
+    ├── theme/           # Material 3 Light / Dark / AMOLED
+    └── widgets/         # PostCard, WorkCard, SpoilerShield, PostComposerSheet
+```
 
 ---
 
-## Fluxo de dados (end-to-end)
-1. `FeedRepository.listenToManhuaFeed()` chama:
-   - `NostrDataSource.subscribeManhuaContent()`
-2. Cada `NostrEvent` recebido é transformado por:
-   - `PostMapper.fromNostrEvent(event)`
-3. O repository retorna o `Stream<PostEntity>`.
+## Configuração por Ambiente & Execução
 
----
+```bash
+flutter pub get
+flutter analyze
+flutter test
 
-## Melhorias ideias (backlog técnico)
-
-### 1) Robustez do parsing (schema do Nostr)
-- Tratar eventos com campos faltantes (`content`, `tags`, `createdAt` etc.).
-- Centralizar convenções do schema (quais tags representam o quê para cada tipo de entidade).
-- Adicionar testes unitários para os mappers com fixtures de `NostrEvent`.
-
-### 2) Deduplicação e ordenação
-- Deduplicar eventos por `event.id` (principalmente em streams longos).
-- Ordenar por `createdAt` antes de emitir (ou definir uma estratégia consistente).
-
-### 3) Cache/local storage
-- Criar um `LocalDataSource` para persistir posts/caches por filtro.
-- Estratégia sugerida:
-  - carregar cache ao iniciar
-  - atualizar com stream do Nostr
-  - persistir “last seen” por filtro
-
-### 4) Gerenciamento de estado na apresentação
-- Criar controllers/providers para consumir streams com estado:
-  - `loading / error / empty / data`
-- Garantir cancelamento correto de subscriptions ao trocar telas.
-
-### 5) Separar mais responsabilidades no futuro
-- Introduzir interfaces (contratos) para:
-  - `IFeedRepository`
-  - `INostrDataSource`
-- Permitir troca de implementação (mock/testing / fallback offline).
-
-### 6) Suporte a mais tipos de conteúdo
-- Expandir para:
-  - capítulos
-  - perfis
-  - interações (likes/replies)
-- Com isso, criar novos mappers e repositories (ex.: `ChapterRepository`).
-
----
-
-## Passos futuros sugeridos (roadmap)
-
-### Semana 1: UI mínima consumindo feed
-- Criar tela e controller para exibir `Stream<PostEntity>`.
-- Feedback de UX para loading/error.
-
-### Semana 2: Qualidade do stream
-- Deduplicação + ordenação.
-- Tratamento de edge-cases nos mappers.
-- Testes unitários de `PostMapper`.
-
-### Semana 3: Cache/offline
-- Implementar persistência de posts e “last seen”.
-- Ao abrir app, mostrar cache enquanto o stream sincroniza.
-
-### Semana 4: Manhua (detalhe e navegação)
-- Criar `ManhuaRepository` (ou expandir um repository existente).
-- Tela de detalhes usando `ManhuaEntity`.
-
-### Semana 5: Capítulos e fluxo de leitura
-- Criar mappers para eventos de capítulo.
-- Tela de lista de capítulos e tela de leitura (render de páginas conforme schema).
-
-### Semana 6: Polimento e escalabilidade
-- Ajustes de reconexão e resiliência.
-- Estruturar filtros parametrizados (ex.: por manhuaId).
-- Reforçar testes e documentação.
-
----
-
-## Notas de implementação (importante)
-- Evite acoplamento: **DataSource** deve conhecer Nostr/protocolo; **Mappers** devem conhecer o schema; **Repository** deve orquestrar regras e expor para UI.
-- Mantenha entidades no domínio o mais simples possível e imutáveis.
-
----
-
-## Contribuindo
-Sugestões de contribuição:
-- adicionar testes de mappers
-- melhorar parsing/validação do schema
-- criar UI para consumir os providers
-- evoluir cache/local storage
-
+# Exemplo com relays próprios e servidores Blossom:
+flutter run \
+  --dart-define=APP_ENV=prod \
+  --dart-define=NOSTR_RELAYS=wss://relay.damus.io,wss://nos.lol,wss://relay.primal.net \
+  --dart-define=BLOSSOM_SERVERS=https://blossom.primal.net,https://cdn.satellite.earth \
+  --dart-define=MAX_IMAGE_CACHE_MB=80 \
+  --dart-define=MAX_DECODED_IMAGE_WIDTH_PX=1440
+```
