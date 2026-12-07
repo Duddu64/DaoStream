@@ -6,6 +6,8 @@ import '../../core/providers/network.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
 import 'auth_controller.dart';
+import 'follow_controller.dart';
+import 'interaction_controller.dart';
 
 enum FeedTimelineMode { global, following }
 
@@ -54,6 +56,11 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
   final Map<String, PostEntity> _postsById = <String, PostEntity>{};
   StreamSubscription<PostEntity>? _subscription;
   Timer? _initialTimeoutTimer;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
+
+  bool get isLoadingMore => _isLoadingMore;
+  bool get hasMore => _hasMore;
 
   @override
   Future<List<PostEntity>> build() {
@@ -64,10 +71,13 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
   Future<List<PostEntity>> _startSubscription() async {
     _cleanup();
     _postsById.clear();
+    _isLoadingMore = false;
+    _hasMore = true;
 
     final feedRepository = ref.watch(feedRepositoryProvider);
     final mode = ref.watch(feedTimelineModeProvider);
     final mutedPubKeys = ref.watch(mutedPubKeysProvider);
+    final deletedIds = ref.watch(deletedEventIdsProvider);
     final initialTimeout = ref.read(feedInitialTimeoutProvider);
 
     final activeMuteList = mutedPubKeys.isEmpty
@@ -84,12 +94,22 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
       if (session == null || !session.isAuthenticated) {
         return const <PostEntity>[];
       }
-      final followList = await ref
-          .read(libraryRepositoryProvider)
-          .listenToFollowList(session.pubKeyHex!)
-          .first
-          .timeout(initialTimeout, onTimeout: () => throw TimeoutException(''));
-      final authors = followList.followedPubKeys.toList(growable: false);
+      final followState = ref.watch(followControllerProvider);
+      List<String> authors;
+      if (followState.isHydrated) {
+        authors = followState.followedPubKeys.toList(growable: false);
+      } else {
+        try {
+          final followList = await ref
+              .read(libraryRepositoryProvider)
+              .listenToFollowList(session.pubKeyHex!)
+              .first
+              .timeout(initialTimeout);
+          authors = followList.followedPubKeys.toList(growable: false);
+        } on TimeoutException {
+          authors = const <String>[];
+        }
+      }
       if (authors.isEmpty) return const <PostEntity>[];
       stream = feedRepository.listenToFollowingFeed(
         authors: authors,
@@ -116,6 +136,7 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     _subscription = stream.listen(
       (post) {
         if (mutedPubKeys.contains(post.authorPubKey.toLowerCase())) return;
+        if (deletedIds.contains(post.id.toLowerCase())) return;
         final isNew = !_postsById.containsKey(post.id);
         _postsById[post.id] = post;
         if (!isNew) return;
@@ -166,6 +187,88 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
   Future<void> refresh() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(_startSubscription);
+  }
+
+  /// Carrega página anterior de posts usando cursor temporal `until` (infinite scroll).
+  /// Retorna quantos posts novos foram anexados.
+  Future<int> loadMore({Duration? timeout}) async {
+    if (_isLoadingMore || !_hasMore || _postsById.isEmpty) return 0;
+
+    final oldest = _postsById.values
+        .map((p) => p.createdAt)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final untilCursor = oldest.subtract(const Duration(seconds: 1));
+
+    final feedRepository = ref.read(feedRepositoryProvider);
+    final mode = ref.read(feedTimelineModeProvider);
+    final mutedPubKeys = ref.read(mutedPubKeysProvider);
+    final deletedIds = ref.read(deletedEventIdsProvider);
+    final Duration pageTimeout =
+        timeout ?? ref.read(feedInitialTimeoutProvider);
+
+    final activeMuteList = mutedPubKeys.isEmpty
+        ? null
+        : MuteListEntity(
+            ownerPubKey: '',
+            mutedPubKeys: mutedPubKeys,
+            updatedAt: DateTime.now().toUtc(),
+          );
+
+    Stream<PostEntity> pageStream;
+    if (mode == FeedTimelineMode.following) {
+      final followState = ref.read(followControllerProvider);
+      final authors = followState.followedPubKeys.toList(growable: false);
+      if (authors.isEmpty) {
+        _hasMore = false;
+        return 0;
+      }
+      pageStream = feedRepository.listenToFollowingFeed(
+        authors: authors,
+        limit: 30,
+        until: untilCursor,
+        activeMuteList: activeMuteList,
+      );
+    } else {
+      pageStream = feedRepository.listenToManhuaFeed(
+        limit: 30,
+        until: untilCursor,
+        activeMuteList: activeMuteList,
+      );
+    }
+
+    _isLoadingMore = true;
+    var added = 0;
+    final completer = Completer<int>();
+    StreamSubscription<PostEntity>? pageSub;
+    Timer? pageTimer;
+
+    void finish() {
+      pageTimer?.cancel();
+      pageSub?.cancel();
+      _isLoadingMore = false;
+      if (added == 0) _hasMore = false;
+      if (added > 0) {
+        state = AsyncData(_sortedSnapshot());
+      }
+      if (!completer.isCompleted) {
+        completer.complete(added);
+      }
+    }
+
+    pageTimer = Timer(pageTimeout, finish);
+    pageSub = pageStream.listen(
+      (post) {
+        if (mutedPubKeys.contains(post.authorPubKey.toLowerCase())) return;
+        if (deletedIds.contains(post.id.toLowerCase())) return;
+        if (_postsById.containsKey(post.id)) return;
+        _postsById[post.id] = post;
+        added++;
+      },
+      onError: (_, _) => finish(),
+      onDone: finish,
+    );
+
+    return completer.future;
   }
 
   void _cleanup() {

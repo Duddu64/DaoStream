@@ -17,7 +17,7 @@ import 'local_event_store.dart';
 
 /// Decorator de [ILocalEventStore] que adiciona hidratação offline-first no boot
 /// e flush automático com debounce para [ICachePersistence].
-class PersistentLocalEventStore implements ILocalEventStore {
+class PersistentLocalEventStore implements IManagedLocalEventStore {
   final ILocalEventStore _delegate;
   final ICachePersistence _persistence;
   final Duration _flushDebounce;
@@ -37,10 +37,15 @@ class PersistentLocalEventStore implements ILocalEventStore {
        _flushDebounce = flushDebounce,
        _logger = logger;
 
+  @override
+  String get storageEngineLabel => 'JSON Cache';
+
+  @override
   bool get isHydrated => _hydrated;
   bool get hasPendingFlush => _dirty;
 
   /// Carrega snapshot salvo em disco para o índice local.
+  @override
   Future<int> hydrate() async {
     if (_hydrated) return 0;
     _hydrated = true;
@@ -62,6 +67,7 @@ class PersistentLocalEventStore implements ILocalEventStore {
   }
 
   /// Força gravação imediata do snapshot atual no armazenamento persistente.
+  @override
   Future<void> flushNow() async {
     _flushTimer?.cancel();
     _flushTimer = null;
@@ -74,8 +80,10 @@ class PersistentLocalEventStore implements ILocalEventStore {
     }
   }
 
+  @override
   Future<int> persistedSizeBytes() => _persistence.snapshotSizeBytes();
 
+  @override
   Future<void> clearAll() async {
     _flushTimer?.cancel();
     _flushTimer = null;
@@ -84,6 +92,7 @@ class PersistentLocalEventStore implements ILocalEventStore {
     await _persistence.deleteSnapshot();
   }
 
+  @override
   void dispose() {
     _flushTimer?.cancel();
     _flushTimer = null;

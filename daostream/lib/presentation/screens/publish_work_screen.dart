@@ -4,17 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
-import '../../data/services/local_file_reader.dart';
 import '../../domain/entities/genre.dart';
 import '../../domain/entities/genre_taxonomy.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
+import '../controllers/library_controller.dart';
 import '../widgets/blossom_upload_dialog.dart';
 
-/// Formulário para criadores e curadores publicarem uma obra (`kind: 35001` — `daostream.work.v1`).
+/// Formulário para criadores e curadores publicarem ou editarem uma obra
+/// (`kind: 35001` — `daostream.work.v1`).
 class PublishWorkScreen extends ConsumerStatefulWidget {
-  const PublishWorkScreen({super.key});
+  final WorkEntity? existingWork;
+
+  const PublishWorkScreen({super.key, this.existingWork});
 
   @override
   ConsumerState<PublishWorkScreen> createState() => _PublishWorkScreenState();
@@ -37,6 +40,43 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
   MediaAsset? _uploadedCoverAsset;
   bool _isNsfw = false;
   bool _submitting = false;
+
+  bool get _isEditing => widget.existingWork != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingWork;
+    if (existing != null) {
+      _titleController.text = existing.title;
+      if (existing.altTitles.isNotEmpty) {
+        _altTitleController.text = existing.altTitles.first.title;
+      }
+      if (existing.authors.isNotEmpty) {
+        _authorController.text = existing.authors.first.name;
+      }
+      _summaryController.text = existing.extendedSynopsis.isNotEmpty
+          ? existing.extendedSynopsis
+          : existing.summary;
+      if (existing.cover != null) {
+        _uploadedCoverAsset = existing.cover;
+        _coverUrlController.text = existing.cover!.url;
+      }
+      if (existing.officialLinks.isNotEmpty) {
+        _officialLinkController.text = existing.officialLinks.first;
+      }
+      if (existing.externalIds.isNotEmpty) {
+        _externalIdController.text = existing.externalIds.first.toTagValue();
+      }
+      _workType = existing.workType;
+      _readingDir = existing.readingDirection;
+      _status = existing.status;
+      _selectedGenreSlugs
+        ..clear()
+        ..addAll(existing.genres.map((g) => g.id));
+      _isNsfw = existing.contentRating == ContentRating.nsfw;
+    }
+  }
 
   Future<void> _uploadCoverToBlossom() async {
     final asset = await showDialog<MediaAsset>(
@@ -98,7 +138,9 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
     );
     final externalId = ExternalId.tryParse(_externalIdController.text);
 
-    final dTag = _slugify(_titleController.text);
+    final dTag =
+        widget.existingWork?.coordinate.identifier ??
+        _slugify(_titleController.text);
     final work = WorkEntity(
       id: dTag,
       coordinate: AddressableCoordinate(
@@ -140,6 +182,7 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
         signer: session.signer!,
       );
       ref.read(catalogWorksProvider.notifier).registerLocalWork(published);
+      ref.read(libraryControllerProvider.notifier).hydrateWorkMetadata(published);
       if (!mounted) return;
       Navigator.of(context).pop(published);
     } catch (e) {
@@ -157,7 +200,13 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
     final allGenres = GenreTaxonomy.allCanonicalGenres();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Publicar Obra (kind 35001)')),
+      appBar: AppBar(
+        title: Text(
+          _isEditing
+              ? 'Editar Obra (kind 35001)'
+              : 'Publicar Obra (kind 35001)',
+        ),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -269,17 +318,15 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
                     : 'Use uma URL https:// pública válida.';
               },
             ),
-            if (isLocalFileUploadSupported) ...[
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerRight,
-                child: OutlinedButton.icon(
-                  onPressed: _uploadCoverToBlossom,
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: const Text('Enviar capa via Blossom'),
-                ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: _uploadCoverToBlossom,
+                icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                label: const Text('Enviar capa via Blossom'),
               ),
-            ],
+            ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _officialLinkController,
@@ -318,7 +365,11 @@ class _PublishWorkScreenState extends ConsumerState<PublishWorkScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.publish_outlined),
-              label: Text(_submitting ? 'Publicando...' : 'Publicar obra'),
+              label: Text(
+                _submitting
+                    ? 'Publicando...'
+                    : (_isEditing ? 'Salvar alterações' : 'Publicar obra'),
+              ),
             ),
           ],
         ),

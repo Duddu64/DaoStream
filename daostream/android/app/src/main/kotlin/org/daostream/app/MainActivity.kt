@@ -1,4 +1,4 @@
-package com.example.daostream
+package org.daostream.app
 
 import android.app.Activity
 import android.content.Intent

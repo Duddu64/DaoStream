@@ -3,113 +3,150 @@ import 'package:flutter/material.dart';
 import '../../core/performance/image_memory_tuning.dart';
 import '../../domain/entities/work.dart';
 
+/// Poster-card minimalista (Grafite & Azul-Ciano) para vitrines de obras:
+/// capa cheia com gradient scrim na base, selo discreto de tipo, badge de
+/// progresso e transição Hero suave para `WorkDetailScreen`.
 class WorkCard extends StatelessWidget {
   final WorkEntity work;
   final VoidCallback onTap;
   final String? badgeText;
+  final bool enableHero;
 
   const WorkCard({
     super.key,
     required this.work,
     required this.onTap,
     this.badgeText,
+    this.enableHero = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
+    final coverWidget = work.coverUrl.isNotEmpty
+        ? Image.network(
+            work.coverUrl,
+            fit: BoxFit.cover,
+            cacheWidth: ImageMemoryTuning.computeThumbnailCacheWidth(context),
+            errorBuilder: (_, _, _) => _CoverFallback(work: work),
+          )
+        : _CoverFallback(work: work);
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            AspectRatio(
-              aspectRatio: 0.72,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (work.coverUrl.isNotEmpty)
-                    Image.network(
-                      work.coverUrl,
-                      fit: BoxFit.cover,
-                      cacheWidth: ImageMemoryTuning.computeThumbnailCacheWidth(
-                        context,
-                      ),
-                      errorBuilder: (_, _, _) => _CoverFallback(work: work),
-                    )
-                  else
-                    _CoverFallback(work: work),
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        work.workType.name.toUpperCase(),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
+            if (enableHero)
+              Hero(
+                tag: 'work-cover-${work.canonicalKey}',
+                child: coverWidget,
+              )
+            else
+              coverWidget,
+            // Gradient scrim na base para leitura nítida do título sobre qualquer capa
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0.0, 0.48, 0.78, 1.0],
+                    colors: [
+                      Colors.black.withValues(alpha: 0.12),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.72),
+                      Colors.black.withValues(alpha: 0.94),
+                    ],
                   ),
-                  if (badgeText != null)
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          badgeText!,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(10),
+            // Selo de tipo (MANGA / MANHUA / MANHWA / WEBTOON)
+            Positioned(
+              top: 8,
+              left: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F1115).withValues(alpha: 0.80),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.12),
+                  ),
+                ),
+                child: Text(
+                  work.workType.name.toUpperCase(),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: const Color(0xFFE2E8F0),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ),
+            // Badge de progresso (Cap. X) no topo direito
+            if (badgeText != null)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    badgeText!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onPrimary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            // Título e gêneros ancorados na base
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 10,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     work.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  if (work.genres.isNotEmpty)
+                  if (work.genres.isNotEmpty) ...[
+                    const SizedBox(height: 3),
                     Text(
                       work.genres.take(2).map((g) => g.name).join(' • '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: const Color(0xFFCBD5E1),
+                        fontSize: 11,
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -128,14 +165,23 @@ class _CoverFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      color: theme.colorScheme.surfaceContainerHighest,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(12),
-      child: Icon(
-        Icons.auto_stories,
-        size: 42,
-        color: theme.colorScheme.onSurfaceVariant,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            theme.colorScheme.surfaceContainerHigh,
+            theme.colorScheme.surfaceContainerLowest,
+          ],
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.auto_stories_outlined,
+          size: 40,
+          color: theme.colorScheme.primary.withValues(alpha: 0.45),
+        ),
       ),
     );
   }

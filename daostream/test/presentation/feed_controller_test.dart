@@ -37,6 +37,13 @@ class _FakeFeedRepository implements IFeedRepository {
   }) => controller.stream;
 
   @override
+  Stream<PostEntity> listenToThreadReplies(
+    String rootEventId, {
+    int limit = 100,
+    MuteListEntity? activeMuteList,
+  }) => const Stream<PostEntity>.empty();
+
+  @override
   Future<void> publishPost({
     required String content,
     required NostrSigner signer,
@@ -44,6 +51,14 @@ class _FakeFeedRepository implements IFeedRepository {
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
   }) async {}
+
+  @override
+  Future<PostEntity> publishReply({
+    required PostEntity parentPost,
+    required String content,
+    required NostrSigner signer,
+    String? spoilerWarning,
+  }) async => parentPost;
 }
 
 void main() {

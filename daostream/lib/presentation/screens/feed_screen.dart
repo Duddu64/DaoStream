@@ -6,12 +6,55 @@ import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/feed_controller.dart';
+import '../controllers/notifications_controller.dart';
 import '../widgets/post_card.dart';
 import '../widgets/post_composer_sheet.dart';
+import '../widgets/skeleton_loader.dart';
 import 'messages_screen.dart';
+import 'notifications_screen.dart';
 
-class FeedScreen extends ConsumerWidget {
+class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
+
+  @override
+  ConsumerState<FeedScreen> createState() => _FeedScreenState();
+}
+
+class _FeedScreenState extends ConsumerState<FeedScreen> {
+  final _scrollController = ScrollController();
+  bool _loadingMore = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_loadingMore || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 280) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final notifier = ref.read(manhuaFeedProvider.notifier);
+    if (_loadingMore || !notifier.hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      await notifier.loadMore();
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
 
   Future<void> _openComposer(BuildContext context) async {
     await showModalBottomSheet<bool>(
@@ -22,16 +65,15 @@ class FeedScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _reportPost(
-    BuildContext context,
-    WidgetRef ref,
-    PostEntity post,
-  ) async {
-    final session = ref.read(authControllerProvider).value;
-    if (session == null || !session.isAuthenticated) {
+  Future<void> _reportPost(BuildContext context, PostEntity post) async {
+    final session = await ref.read(authControllerProvider.future);
+    if (!context.mounted) return;
+    if (!session.isAuthenticated) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Entre com uma conta NOSTR na aba Perfil para denunciar.'),
+          content: Text(
+            'Entre com uma conta NOSTR na aba Perfil para denunciar.',
+          ),
         ),
       );
       return;
@@ -77,11 +119,7 @@ class FeedScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _muteAuthor(
-    BuildContext context,
-    WidgetRef ref,
-    String authorPubKey,
-  ) async {
+  Future<void> _muteAuthor(BuildContext context, String authorPubKey) async {
     ref.read(mutedPubKeysProvider.notifier).mutePubKey(authorPubKey);
     final muted = ref.read(mutedPubKeysProvider);
 
@@ -108,14 +146,38 @@ class FeedScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final feedAsync = ref.watch(manhuaFeedProvider);
     final mode = ref.watch(feedTimelineModeProvider);
+    final unreadCount = ref.watch(unreadNotificationsCountProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('DaoStream'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DaoStreamBrandMark(size: 26),
+            SizedBox(width: 10),
+            Text('DaoStream'),
+          ],
+        ),
         actions: [
+          IconButton(
+            tooltip: 'Notificações',
+            icon: unreadCount > 0
+                ? Badge(
+                    label: Text(unreadCount > 99 ? '99+' : '$unreadCount'),
+                    child: const Icon(Icons.notifications_outlined),
+                  )
+                : const Icon(Icons.notifications_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const NotificationsScreen(),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Mensagens privadas (NIP-17)',
             icon: const Icon(Icons.mail_outline),
@@ -137,46 +199,40 @@ class FeedScreen extends ConsumerWidget {
         icon: const Icon(Icons.edit_outlined),
         label: const Text('Postar'),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<FeedTimelineMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: FeedTimelineMode.global,
-                    label: Text('Global'),
-                    icon: Icon(Icons.public, size: 16),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 700),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<FeedTimelineMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: FeedTimelineMode.global,
+                        label: Text('Global'),
+                        icon: Icon(Icons.public, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: FeedTimelineMode.following,
+                        label: Text('Seguindo (NIP-02)'),
+                        icon: Icon(Icons.people_outline, size: 16),
+                      ),
+                    ],
+                    selected: {mode},
+                    onSelectionChanged: (selection) {
+                      ref
+                          .read(feedTimelineModeProvider.notifier)
+                          .setMode(selection.first);
+                    },
                   ),
-                  ButtonSegment(
-                    value: FeedTimelineMode.following,
-                    label: Text('Seguindo (NIP-02)'),
-                    icon: Icon(Icons.people_outline, size: 16),
-                  ),
-                ],
-                selected: {mode},
-                onSelectionChanged: (selection) {
-                  ref
-                      .read(feedTimelineModeProvider.notifier)
-                      .setMode(selection.first);
-                },
-              ),
-            ),
-          ),
-          Expanded(
-            child: feedAsync.when(
-              loading: () => const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('Conectando aos relays NOSTR...'),
-                  ],
                 ),
               ),
+              Expanded(
+                child: feedAsync.when(
+                  loading: () => const FeedSkeletonList(),
               error: (err, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -251,13 +307,54 @@ class FeedScreen extends ConsumerWidget {
                   );
                 }
 
+                final hasMore = ref.read(manhuaFeedProvider.notifier).hasMore;
+
                 return RefreshIndicator(
                   onRefresh: () =>
                       ref.read(manhuaFeedProvider.notifier).refresh(),
                   child: ListView.builder(
+                    controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
-                    itemCount: posts.length,
+                    itemCount: posts.length + 1,
                     itemBuilder: (context, index) {
+                      if (index == posts.length) {
+                        if (_loadingMore) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        if (!hasMore) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Center(
+                              child: Text(
+                                'Você chegou ao fim dos posts carregados.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Center(
+                            child: TextButton.icon(
+                              onPressed: _loadMore,
+                              icon: const Icon(Icons.history),
+                              label: const Text('Carregar posts anteriores'),
+                            ),
+                          ),
+                        );
+                      }
+
                       final post = posts[index];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -265,8 +362,8 @@ class FeedScreen extends ConsumerWidget {
                           key: ValueKey(post.id),
                           post: post,
                           onMuteAuthor: () =>
-                              _muteAuthor(context, ref, post.authorPubKey),
-                          onReport: () => _reportPost(context, ref, post),
+                              _muteAuthor(context, post.authorPubKey),
+                          onReport: () => _reportPost(context, post),
                         ),
                       );
                     },
@@ -276,6 +373,8 @@ class FeedScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

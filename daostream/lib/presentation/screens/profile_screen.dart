@@ -8,6 +8,7 @@ import '../../data/services/nip07_web_signer.dart';
 import '../../data/services/nip55_android_signer.dart';
 import '../../domain/entities/relay_status.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/edit_profile_sheet.dart';
@@ -178,6 +179,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final authAsync = ref.watch(authControllerProvider);
     final currentTheme = ref.watch(appThemeModeProvider);
+    final prefs = ref.watch(appPreferencesProvider);
     final config = ref.watch(appConfigProvider);
     final telemetry =
         ref.watch(relayTelemetryStreamProvider).value ??
@@ -403,6 +405,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       );
                     }).toList(),
                   ),
+                  const Divider(height: 20),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Exibir obras sensíveis / NSFW no catálogo'),
+                    subtitle: const Text(
+                      'Preferência salva localmente entre sessões.',
+                    ),
+                    value: prefs.includeNsfw,
+                    onChanged: (v) => ref
+                        .read(appPreferencesProvider.notifier)
+                        .setIncludeNsfw(v),
+                  ),
                 ],
               ),
             ),
@@ -486,7 +500,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Snapshot em disco: $cacheKb KB • Limite ImageCache: ${config.maxImageCacheBytes ~/ (1024 * 1024)} MB • Máx. largura decodificada: ${config.maxDecodedImageWidthPx}px',
+                    'Motor: ${ref.watch(persistentLocalEventStoreProvider).storageEngineLabel} • Em disco: $cacheKb KB • ImageCache: ${config.maxImageCacheBytes ~/ (1024 * 1024)} MB • Máx. largura: ${config.maxDecodedImageWidthPx}px',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),

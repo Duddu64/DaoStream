@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/skeleton_loader.dart';
 import 'catalog_screen.dart';
 import 'feed_screen.dart';
 import 'library_screen.dart';
@@ -57,6 +58,10 @@ class _AppShellState extends State<AppShell> {
         body: Row(
           children: [
             NavigationRail(
+              leading: const Padding(
+                padding: EdgeInsets.only(top: 12, bottom: 16),
+                child: DaoStreamBrandMark(size: 34),
+              ),
               selectedIndex: _selectedIndex,
               onDestinationSelected: (idx) =>
                   setState(() => _selectedIndex = idx),

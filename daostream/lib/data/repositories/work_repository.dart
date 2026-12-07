@@ -42,14 +42,22 @@ class WorkRepository implements IWorkRepository {
     List<String>? genreSlugs,
     int limit = 50,
     DateTime? since,
+    DateTime? until,
+    String? search,
   }) async* {
-    // 1. Offline-first: entrega catálogo local antes da rede.
-    for (final cached in _localStore.searchWorks(
-      genreSlug: genreSlugs != null && genreSlugs.length == 1
-          ? genreSlugs.first
-          : null,
-    )) {
-      yield cached;
+    final trimmedSearch = search?.trim();
+    final isRemotePageOrSearch =
+        until != null || (trimmedSearch != null && trimmedSearch.isNotEmpty);
+
+    // 1. Offline-first: entrega catálogo local antes da rede (exceto paginação remota).
+    if (!isRemotePageOrSearch) {
+      for (final cached in _localStore.searchWorks(
+        genreSlug: genreSlugs != null && genreSlugs.length == 1
+            ? genreSlugs.first
+            : null,
+      )) {
+        yield cached;
+      }
     }
 
     await _nostrDataSource.initRelays();
@@ -60,6 +68,10 @@ class WorkRepository implements IWorkRepository {
         t: genreSlugs,
         limit: limit,
         since: since,
+        until: until,
+        additionalFilters: trimmedSearch != null && trimmedSearch.isNotEmpty
+            ? <String, dynamic>{'search': trimmedSearch}
+            : null,
       ),
     ])) {
       if (!_localStore.upsertEvent(event)) continue;

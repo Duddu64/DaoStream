@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/datasources/cache_persistence.dart';
 import '../../data/datasources/local_event_store.dart';
+import '../../data/datasources/local_event_store_factory.dart';
 import '../../data/datasources/nostr_data_source.dart';
-import '../../data/datasources/persistent_local_event_store.dart';
 import '../../data/repositories/feed.dart';
 import '../../data/repositories/interaction_repository.dart';
 import '../../data/repositories/library_repository.dart';
@@ -53,12 +53,12 @@ final cachePersistenceProvider = Provider<ICachePersistence>(
   (ref) => createDefaultCachePersistence(),
 );
 
-final persistentLocalEventStoreProvider = Provider<PersistentLocalEventStore>((
+final persistentLocalEventStoreProvider = Provider<IManagedLocalEventStore>((
   ref,
 ) {
   final config = ref.read(appConfigProvider);
-  final store = PersistentLocalEventStore(
-    persistence: ref.read(cachePersistenceProvider),
+  final store = createDefaultLocalEventStore(
+    legacyJsonPersistence: ref.read(cachePersistenceProvider),
     flushDebounce: config.cacheFlushDebounce,
     logger: ref.read(appLoggerProvider),
   );

@@ -32,6 +32,7 @@ class InteractionRepository implements IInteractionRepository {
         NostrKinds.reaction,
         NostrKinds.repost,
         NostrKinds.genericRepost,
+        NostrKinds.zapReceipt,
       ],
       e: targetEventId != null ? [targetEventId.toLowerCase()] : null,
       a: targetCoordinate != null ? [targetCoordinate.toTagValue()] : null,

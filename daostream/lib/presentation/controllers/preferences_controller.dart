@@ -1,0 +1,70 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/datasources/app_preferences_store.dart';
+import '../../data/datasources/cache_persistence.dart';
+import '../theme/app_theme.dart';
+
+final appPreferencesPersistenceProvider = Provider<ICachePersistence>(
+  (ref) => createDefaultCachePersistence(fileName: 'daostream_prefs_v1.json'),
+);
+
+final appPreferencesStoreProvider = Provider<AppPreferencesStore>(
+  (ref) => AppPreferencesStore(
+    persistence: ref.read(appPreferencesPersistenceProvider),
+  ),
+);
+
+class AppPreferencesController extends Notifier<AppPreferencesData> {
+  bool _hydrated = false;
+
+  @override
+  AppPreferencesData build() => const AppPreferencesData();
+
+  Future<void> hydrate() async {
+    if (_hydrated) return;
+    _hydrated = true;
+    final loaded = await ref.read(appPreferencesStoreProvider).load();
+    state = loaded;
+  }
+
+  AppThemeMode get themeMode {
+    for (final mode in AppThemeMode.values) {
+      if (mode.name == state.themeModeName) return mode;
+    }
+    return AppThemeMode.dark;
+  }
+
+  Future<void> setThemeMode(AppThemeMode mode) =>
+      _update(state.copyWith(themeModeName: mode.name));
+
+  Future<void> setIncludeNsfw(bool value) =>
+      _update(state.copyWith(includeNsfw: value));
+
+  Future<void> setReaderAmoledBackground(bool value) =>
+      _update(state.copyWith(readerAmoledBackground: value));
+
+  Future<void> setReaderNightDimOpacity(double value) =>
+      _update(state.copyWith(readerNightDimOpacity: value));
+
+  Future<void> setPreferredReaderMode(String? mode) => _update(
+    mode == null
+        ? state.copyWith(clearPreferredReaderMode: true)
+        : state.copyWith(preferredReaderMode: mode),
+  );
+
+  Future<void> setReaderTapZoneMode(String mode) =>
+      _update(state.copyWith(readerTapZoneMode: mode));
+
+  Future<void> _update(AppPreferencesData next) async {
+    if (next == state) return;
+    state = next;
+    await ref.read(appPreferencesStoreProvider).save(next);
+  }
+}
+
+final appPreferencesProvider =
+    NotifierProvider<AppPreferencesController, AppPreferencesData>(
+      AppPreferencesController.new,
+    );

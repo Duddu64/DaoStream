@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/network.dart';
 import '../../domain/entities/work.dart';
+import 'preferences_controller.dart';
 
 class CatalogFilterState {
   final String query;
@@ -48,7 +49,12 @@ class CatalogFilterState {
 
 class CatalogFilterNotifier extends Notifier<CatalogFilterState> {
   @override
-  CatalogFilterState build() => const CatalogFilterState();
+  CatalogFilterState build() {
+    final includeNsfw = ref.watch(
+      appPreferencesProvider.select((p) => p.includeNsfw),
+    );
+    return CatalogFilterState(includeNsfw: includeNsfw);
+  }
 
   void setQuery(String query) => state = state.copyWith(query: query);
 
@@ -82,6 +88,13 @@ class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
   final Map<String, WorkEntity> _worksByKey = <String, WorkEntity>{};
   StreamSubscription<WorkEntity>? _sub;
   Timer? _timeout;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
+  bool _isSearchingRemote = false;
+
+  bool get isLoadingMore => _isLoadingMore;
+  bool get hasMore => _hasMore;
+  bool get isSearchingRemote => _isSearchingRemote;
 
   @override
   Future<List<WorkEntity>> build() {
@@ -92,6 +105,8 @@ class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
   Future<List<WorkEntity>> _startListening() {
     _cleanup();
     _worksByKey.clear();
+    _isLoadingMore = false;
+    _hasMore = true;
 
     final repo = ref.watch(workRepositoryProvider);
     final initialTimeout = ref.read(catalogInitialTimeoutProvider);
@@ -150,6 +165,96 @@ class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
   Future<void> refresh() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(_startListening);
+  }
+
+  /// Paginação infinita do catálogo via cursor `until`.
+  Future<int> loadMore({Duration? timeout}) async {
+    if (_isLoadingMore || !_hasMore || _worksByKey.isEmpty) return 0;
+
+    final oldest = _worksByKey.values
+        .map((w) => w.updatedAt)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final untilCursor = oldest.subtract(const Duration(seconds: 1));
+    final repo = ref.read(workRepositoryProvider);
+    final Duration pageTimeout =
+        timeout ?? ref.read(catalogInitialTimeoutProvider);
+
+    _isLoadingMore = true;
+    var added = 0;
+    final completer = Completer<int>();
+    StreamSubscription<WorkEntity>? pageSub;
+    Timer? pageTimer;
+
+    void finish() {
+      pageTimer?.cancel();
+      pageSub?.cancel();
+      _isLoadingMore = false;
+      if (added == 0) _hasMore = false;
+      if (added > 0) {
+        state = AsyncData(_sortedSnapshot());
+      }
+      if (!completer.isCompleted) {
+        completer.complete(added);
+      }
+    }
+
+    pageTimer = Timer(pageTimeout, finish);
+    pageSub = repo
+        .listenToWorks(limit: 30, until: untilCursor)
+        .listen(
+          (work) {
+            if (_worksByKey.containsKey(work.canonicalKey)) return;
+            _worksByKey[work.canonicalKey] = work;
+            added++;
+          },
+          onError: (_, _) => finish(),
+          onDone: finish,
+        );
+
+    return completer.future;
+  }
+
+  /// Busca remota em relays compatíveis com **NIP-50 (`search`)**,
+  /// mesclando os resultados diretamente no catálogo local.
+  Future<int> searchRemoteNip50(String query, {Duration? timeout}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || _isSearchingRemote) return 0;
+
+    final repo = ref.read(workRepositoryProvider);
+    final Duration searchTimeout =
+        timeout ?? ref.read(catalogInitialTimeoutProvider);
+
+    _isSearchingRemote = true;
+    var found = 0;
+    final completer = Completer<int>();
+    StreamSubscription<WorkEntity>? searchSub;
+    Timer? searchTimer;
+
+    void finish() {
+      searchTimer?.cancel();
+      searchSub?.cancel();
+      _isSearchingRemote = false;
+      if (found > 0) {
+        state = AsyncData(_sortedSnapshot());
+      }
+      if (!completer.isCompleted) {
+        completer.complete(found);
+      }
+    }
+
+    searchTimer = Timer(searchTimeout, finish);
+    searchSub = repo
+        .listenToWorks(search: trimmed, limit: 30)
+        .listen(
+          (work) {
+            _worksByKey[work.canonicalKey] = work;
+            found++;
+          },
+          onError: (_, _) => finish(),
+          onDone: finish,
+        );
+
+    return completer.future;
   }
 
   void registerLocalWork(WorkEntity work) {

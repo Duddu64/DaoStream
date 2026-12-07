@@ -4,19 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
-import '../../data/services/local_file_reader.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/work_detail_controller.dart';
 import '../widgets/blossom_upload_dialog.dart';
 
-/// Formulário para publicar capítulos (`kind: 35002` — `daostream.chapter.v1`)
+/// Formulário para publicar ou editar capítulos (`kind: 35002` — `daostream.chapter.v1`)
 /// vinculados a uma [WorkEntity] (`kind: 35001`).
 class PublishChapterScreen extends ConsumerStatefulWidget {
   final WorkEntity work;
+  final ChapterEntity? existingChapter;
 
-  const PublishChapterScreen({super.key, required this.work});
+  const PublishChapterScreen({
+    super.key,
+    required this.work,
+    this.existingChapter,
+  });
 
   @override
   ConsumerState<PublishChapterScreen> createState() =>
@@ -40,6 +44,28 @@ class _PublishChapterScreenState extends ConsumerState<PublishChapterScreen> {
   bool _submitting = false;
 
   static const _languages = ['pt-BR', 'en', 'es', 'ja', 'ko'];
+
+  bool get _isEditing => widget.existingChapter != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingChapter;
+    if (existing != null) {
+      _chapterNumController.text = existing.chapterNumberRaw;
+      _volumeController.text = existing.volume ?? '';
+      _titleController.text = existing.title;
+      _groupController.text = existing.groupName ?? '';
+      _officialUrlController.text = existing.externalUrl ?? '';
+      _notesController.text = existing.releaseNotes ?? '';
+      _language = existing.language;
+      _sourceType = existing.sourceType;
+      _pages.addAll(existing.pages);
+      _hasWarning =
+          existing.spoilerWarning != null &&
+          existing.spoilerWarning!.trim().isNotEmpty;
+    }
+  }
 
   @override
   void dispose() {
@@ -123,6 +149,7 @@ class _PublishChapterScreenState extends ConsumerState<PublishChapterScreen> {
     final chNumRaw = _chapterNumController.text.trim();
     final vol = _volumeController.text.trim();
     final dTag =
+        widget.existingChapter?.coordinate.identifier ??
         '${widget.work.id}:${vol.isEmpty ? 'v0' : 'v$vol'}:c$chNumRaw:$_language';
 
     final chapter = ChapterEntity(
@@ -180,7 +207,13 @@ class _PublishChapterScreenState extends ConsumerState<PublishChapterScreen> {
     final isOfficialOnly = _sourceType == ChapterSourceType.officialLink;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Novo capítulo — ${widget.work.title}')),
+      appBar: AppBar(
+        title: Text(
+          _isEditing
+              ? 'Editar Cap. ${widget.existingChapter!.chapterNumberRaw} — ${widget.work.title}'
+              : 'Novo capítulo — ${widget.work.title}',
+        ),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -312,22 +345,22 @@ class _PublishChapterScreenState extends ConsumerState<PublishChapterScreen> {
                 runSpacing: 6,
                 alignment: WrapAlignment.end,
                 children: [
-                  if (isLocalFileUploadSupported)
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final asset = await showDialog<MediaAsset>(
-                          context: context,
-                          builder: (_) => const BlossomUploadDialog(
-                            title: 'Enviar página para Blossom',
-                          ),
-                        );
-                        if (asset != null && mounted) {
-                          setState(() => _pages.add(asset));
-                        }
-                      },
-                      icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                      label: const Text('Enviar arquivo via Blossom'),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final assets = await showDialog<List<MediaAsset>>(
+                        context: context,
+                        builder: (_) => const BlossomUploadDialog(
+                          title: 'Enviar páginas em lote para Blossom',
+                          allowMultiple: true,
+                        ),
+                      );
+                      if (assets != null && assets.isNotEmpty && mounted) {
+                        setState(() => _pages.addAll(assets));
+                      }
+                    },
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: const Text('Enviar páginas via Blossom'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: _addPageUrlsFromInput,
                     icon: const Icon(
@@ -345,16 +378,50 @@ class _PublishChapterScreenState extends ConsumerState<PublishChapterScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: CircleAvatar(
                       radius: 12,
-                      child: Text('${idx + 1}', style: const TextStyle(fontSize: 11)),
+                      child: Text(
+                        '${idx + 1}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     ),
                     title: Text(
                       _pages[idx].url,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () => setState(() => _pages.removeAt(idx)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (idx > 0)
+                          IconButton(
+                            tooltip: 'Mover para cima',
+                            icon: const Icon(Icons.arrow_upward, size: 16),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              setState(() {
+                                final item = _pages.removeAt(idx);
+                                _pages.insert(idx - 1, item);
+                              });
+                            },
+                          ),
+                        if (idx < _pages.length - 1)
+                          IconButton(
+                            tooltip: 'Mover para baixo',
+                            icon: const Icon(Icons.arrow_downward, size: 16),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              setState(() {
+                                final item = _pages.removeAt(idx);
+                                _pages.insert(idx + 1, item);
+                              });
+                            },
+                          ),
+                        IconButton(
+                          tooltip: 'Remover página',
+                          icon: const Icon(Icons.close, size: 18),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => setState(() => _pages.removeAt(idx)),
+                        ),
+                      ],
                     ),
                   );
                 }),
@@ -383,7 +450,11 @@ class _PublishChapterScreenState extends ConsumerState<PublishChapterScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.publish_outlined),
-              label: Text(_submitting ? 'Publicando...' : 'Publicar capítulo'),
+              label: Text(
+                _submitting
+                    ? 'Publicando...'
+                    : (_isEditing ? 'Salvar capítulo' : 'Publicar capítulo'),
+              ),
             ),
           ],
         ),

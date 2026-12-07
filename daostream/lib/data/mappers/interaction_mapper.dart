@@ -1,11 +1,20 @@
+import 'dart:convert';
+
 import 'package:dart_nostr/dart_nostr.dart';
 
+import '../../core/nostr/nostr_event_validator.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../domain/entities/interaction.dart';
 
-/// Mapper NIP-25 (`kind: 7` Reactions) e NIP-18 (`kind: 6`/`16` Reposts).
+/// Mapper NIP-25 (`kind: 7` Reactions), NIP-18 (`kind: 6`/`16` Reposts)
+/// e NIP-57 (`kind: 9735` Zap Receipts).
 class InteractionMapper {
+  final NostrEventValidator _validator;
+
+  InteractionMapper({NostrEventValidator? validator})
+    : _validator = validator ?? NostrEventValidator();
+
   InteractionEntity? tryFromNostrEvent(NostrEvent event) {
     final id = event.id;
     final createdAt = event.createdAt;
@@ -16,6 +25,10 @@ class InteractionMapper {
         !isValidHex64(id) ||
         !isValidHex64(event.pubkey)) {
       return null;
+    }
+
+    if (kind == NostrKinds.zapReceipt) {
+      return _tryParseZapReceipt(event, id, createdAt);
     }
 
     InteractionType? type;
@@ -60,6 +73,98 @@ class InteractionMapper {
       content: (event.content ?? '+').trim().isEmpty
           ? '+'
           : (event.content ?? '+').trim(),
+      createdAt: createdAt.toUtc(),
+    );
+  }
+
+  InteractionEntity? _tryParseZapReceipt(
+    NostrEvent event,
+    String id,
+    DateTime createdAt,
+  ) {
+    String? targetEventId;
+    AddressableCoordinate? targetCoord;
+    String? descriptionRaw;
+
+    for (final tag in event.tags ?? const <List<String>>[]) {
+      if (tag.length < 2) continue;
+      final key = tag[0];
+      final value = tag[1].trim();
+      if (key == 'e' && isValidHex64(value)) {
+        targetEventId = value.toLowerCase();
+      } else if (key == 'a') {
+        final parsed = AddressableCoordinate.tryParse(value);
+        if (parsed != null) targetCoord = parsed;
+      } else if (key == 'description') {
+        descriptionRaw = tag[1];
+      }
+    }
+
+    if (descriptionRaw == null || descriptionRaw.isEmpty) return null;
+
+    Map<String, dynamic> reqJson;
+    try {
+      final decoded = jsonDecode(descriptionRaw);
+      if (decoded is! Map<String, dynamic>) return null;
+      reqJson = decoded;
+    } catch (_) {
+      return null;
+    }
+
+    final reqCreatedSec = (reqJson['created_at'] as num?)?.toInt();
+    final reqTags = reqJson['tags'];
+    if (reqJson['id'] is! String ||
+        reqJson['kind'] != NostrKinds.zapRequest ||
+        reqJson['pubkey'] is! String ||
+        reqJson['sig'] is! String ||
+        reqCreatedSec == null ||
+        reqTags is! List) {
+      return null;
+    }
+
+    final zapRequest = NostrEvent(
+      id: reqJson['id'] as String,
+      kind: NostrKinds.zapRequest,
+      pubkey: reqJson['pubkey'] as String,
+      content: reqJson['content'] is String ? reqJson['content'] as String : '',
+      sig: reqJson['sig'] as String,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        reqCreatedSec * 1000,
+        isUtc: true,
+      ),
+      tags: reqTags
+          .whereType<List>()
+          .map((t) => t.map((e) => e.toString()).toList(growable: false))
+          .toList(growable: false),
+    );
+
+    if (!_validator.isValid(zapRequest)) return null;
+
+    var amountMsat = 0;
+    for (final tag in zapRequest.tags ?? const <List<String>>[]) {
+      if (tag.length < 2) continue;
+      if (tag[0] == 'amount') {
+        amountMsat = int.tryParse(tag[1]) ?? 0;
+      } else if (tag[0] == 'e' && targetEventId == null && isValidHex64(tag[1])) {
+        targetEventId = tag[1].toLowerCase();
+      } else if (tag[0] == 'a' && targetCoord == null) {
+        final parsed = AddressableCoordinate.tryParse(tag[1]);
+        if (parsed != null) targetCoord = parsed;
+      }
+    }
+
+    if (amountMsat <= 0 || (targetEventId == null && targetCoord == null)) {
+      return null;
+    }
+
+    return InteractionEntity(
+      eventId: id.toLowerCase(),
+      targetEventId: targetEventId,
+      targetCoordinate: targetCoord,
+      senderPubKey: zapRequest.pubkey.toLowerCase(),
+      type: InteractionType.zap,
+      content: zapRequest.content ?? '',
+      zapAmountSats: amountMsat ~/ 1000,
       createdAt: createdAt.toUtc(),
     );
   }

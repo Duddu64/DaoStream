@@ -18,11 +18,24 @@ abstract interface class IFeedRepository {
     MuteListEntity? activeMuteList,
   });
 
+  Stream<PostEntity> listenToThreadReplies(
+    String rootEventId, {
+    int limit = 100,
+    MuteListEntity? activeMuteList,
+  });
+
   Future<void> publishPost({
     required String content,
     required NostrSigner signer,
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
+    String? spoilerWarning,
+  });
+
+  Future<PostEntity> publishReply({
+    required PostEntity parentPost,
+    required String content,
+    required NostrSigner signer,
     String? spoilerWarning,
   });
 }

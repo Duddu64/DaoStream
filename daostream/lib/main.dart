@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/app_config.dart';
 import 'core/performance/image_memory_tuning.dart';
 import 'core/providers/network.dart';
+import 'presentation/controllers/library_controller.dart';
+import 'presentation/controllers/preferences_controller.dart';
 import 'presentation/controllers/theme_controller.dart';
 import 'presentation/screens/app_shell.dart';
 import 'presentation/theme/app_theme.dart';
@@ -28,8 +30,10 @@ class _MainAppState extends ConsumerState<MainApp> {
   @override
   void initState() {
     super.initState();
-    // Hidrata cache local em disco de forma não bloqueante logo no boot.
+    // Hidrata preferências, cache de eventos e biblioteca local de forma não bloqueante.
+    unawaited(ref.read(appPreferencesProvider.notifier).hydrate());
     unawaited(ref.read(persistentLocalEventStoreProvider).hydrate());
+    unawaited(ref.read(libraryControllerProvider.notifier).hydrateFromLocal());
   }
 
   @override

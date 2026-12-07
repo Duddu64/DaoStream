@@ -1,0 +1,129 @@
+import 'dart:convert';
+
+import 'cache_persistence.dart';
+
+/// Preferências locais do usuário persistidas entre sessões do app.
+class AppPreferencesData {
+  final String themeModeName;
+  final bool includeNsfw;
+  final bool readerAmoledBackground;
+  final double readerNightDimOpacity;
+  final String? preferredReaderMode; // null = automático pela obra
+  final String readerTapZoneMode; // 'standard' | 'inverted' | 'disabled'
+
+  const AppPreferencesData({
+    this.themeModeName = 'dark',
+    this.includeNsfw = false,
+    this.readerAmoledBackground = true,
+    this.readerNightDimOpacity = 0.0,
+    this.preferredReaderMode,
+    this.readerTapZoneMode = 'standard',
+  });
+
+  AppPreferencesData copyWith({
+    String? themeModeName,
+    bool? includeNsfw,
+    bool? readerAmoledBackground,
+    double? readerNightDimOpacity,
+    String? preferredReaderMode,
+    bool clearPreferredReaderMode = false,
+    String? readerTapZoneMode,
+  }) {
+    return AppPreferencesData(
+      themeModeName: themeModeName ?? this.themeModeName,
+      includeNsfw: includeNsfw ?? this.includeNsfw,
+      readerAmoledBackground:
+          readerAmoledBackground ?? this.readerAmoledBackground,
+      readerNightDimOpacity:
+          (readerNightDimOpacity ?? this.readerNightDimOpacity).clamp(0.0, 0.6),
+      preferredReaderMode: clearPreferredReaderMode
+          ? null
+          : (preferredReaderMode ?? this.preferredReaderMode),
+      readerTapZoneMode: readerTapZoneMode ?? this.readerTapZoneMode,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'v': 1,
+    'themeModeName': themeModeName,
+    'includeNsfw': includeNsfw,
+    'readerAmoledBackground': readerAmoledBackground,
+    'readerNightDimOpacity': readerNightDimOpacity,
+    'preferredReaderMode': ?preferredReaderMode,
+    'readerTapZoneMode': readerTapZoneMode,
+  };
+
+  static AppPreferencesData fromJson(Map<String, dynamic> json) {
+    final dimRaw = json['readerNightDimOpacity'];
+    final dim = dimRaw is num ? dimRaw.toDouble().clamp(0.0, 0.6) : 0.0;
+    final readerMode = json['preferredReaderMode'];
+    final tapZoneMode = json['readerTapZoneMode'];
+
+    return AppPreferencesData(
+      themeModeName: json['themeModeName'] is String
+          ? json['themeModeName'] as String
+          : 'dark',
+      includeNsfw: json['includeNsfw'] == true,
+      readerAmoledBackground: json['readerAmoledBackground'] != false,
+      readerNightDimOpacity: dim,
+      preferredReaderMode: readerMode is String && readerMode.isNotEmpty
+          ? readerMode
+          : null,
+      readerTapZoneMode: tapZoneMode is String && tapZoneMode.isNotEmpty
+          ? tapZoneMode
+          : 'standard',
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AppPreferencesData &&
+          themeModeName == other.themeModeName &&
+          includeNsfw == other.includeNsfw &&
+          readerAmoledBackground == other.readerAmoledBackground &&
+          readerNightDimOpacity == other.readerNightDimOpacity &&
+          preferredReaderMode == other.preferredReaderMode &&
+          readerTapZoneMode == other.readerTapZoneMode;
+
+  @override
+  int get hashCode => Object.hash(
+    themeModeName,
+    includeNsfw,
+    readerAmoledBackground,
+    readerNightDimOpacity,
+    preferredReaderMode,
+    readerTapZoneMode,
+  );
+}
+
+class AppPreferencesStore {
+  final ICachePersistence _persistence;
+
+  AppPreferencesStore({ICachePersistence? persistence})
+    : _persistence =
+          persistence ??
+          createDefaultCachePersistence(fileName: 'daostream_prefs_v1.json');
+
+  Future<AppPreferencesData> load() async {
+    try {
+      final raw = await _persistence.readSnapshot();
+      if (raw == null || raw.trim().isEmpty) return const AppPreferencesData();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return const AppPreferencesData();
+      return AppPreferencesData.fromJson(decoded);
+    } catch (_) {
+      return const AppPreferencesData();
+    }
+  }
+
+  Future<void> save(AppPreferencesData data) async {
+    try {
+      await _persistence.writeSnapshot(jsonEncode(data.toJson()));
+    } catch (_) {
+      // Falha silenciosa em ambientes restritos; estado permanece em memória.
+    }
+  }
+
+  Future<void> clear() => _persistence.deleteSnapshot();
+}

@@ -64,6 +64,30 @@ String? detectImageMimeFromBytes(Uint8List bytes) {
   return null;
 }
 
+/// Valida tamanho e *magic bytes* de uma imagem já carregada em memória
+/// (ex.: via `file_picker` com `withData: true` em Web, Desktop ou Mobile).
+LocalImagePayload validateImageBytes(
+  Uint8List bytes, {
+  required String fileName,
+  int maxBytes = 15 * 1024 * 1024,
+}) {
+  if (bytes.isEmpty) {
+    throw const FormatException('Arquivo de imagem vazio.');
+  }
+  if (bytes.length > maxBytes) {
+    throw RangeError(
+      'Arquivo excede o limite máximo de ${maxBytes ~/ (1024 * 1024)} MB.',
+    );
+  }
+  final mime = detectImageMimeFromBytes(bytes);
+  if (mime == null) {
+    throw FormatException(
+      'Formato não suportado em "$fileName". Use imagens PNG, JPEG, WebP ou AVIF válidas.',
+    );
+  }
+  return LocalImagePayload(bytes: bytes, mimeType: mime, fileName: fileName);
+}
+
 bool get isLocalFileUploadSupported => impl.isLocalFileUploadSupported;
 
 Future<LocalImagePayload> readLocalImageFile(

@@ -9,12 +9,16 @@ environment:
 dependencies:
   crypto: ^3.0.7
   dart_nostr: ^9.2.5
+  file_picker: ^10.1.9
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.3.1
   flutter_secure_storage: ^10.0.0
   http: ^1.6.0
   pointycastle: ^3.9.1
+  sqlite3: ^2.4.0
+  sqlite3_flutter_libs: ^0.5.24
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -23,3 +27,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/branding/daostream_logo.png

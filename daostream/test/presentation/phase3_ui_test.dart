@@ -22,6 +22,8 @@ import 'package:daostream/domain/services/nostr_signer.dart';
 import 'package:daostream/presentation/controllers/auth_controller.dart';
 import 'package:daostream/presentation/controllers/catalog_controller.dart';
 import 'package:daostream/presentation/controllers/feed_controller.dart';
+import 'package:daostream/presentation/controllers/library_controller.dart';
+import 'package:daostream/presentation/controllers/preferences_controller.dart';
 import 'package:daostream/presentation/screens/app_shell.dart';
 import 'package:daostream/presentation/screens/catalog_screen.dart';
 import 'package:daostream/presentation/screens/reader_screen.dart';
@@ -118,6 +120,13 @@ class _FakeFeedRepo implements IFeedRepository {
   }) => const Stream<PostEntity>.empty();
 
   @override
+  Stream<PostEntity> listenToThreadReplies(
+    String rootEventId, {
+    int limit = 100,
+    MuteListEntity? activeMuteList,
+  }) => const Stream<PostEntity>.empty();
+
+  @override
   Future<void> publishPost({
     required String content,
     required NostrSigner signer,
@@ -125,6 +134,14 @@ class _FakeFeedRepo implements IFeedRepository {
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
   }) async {}
+
+  @override
+  Future<PostEntity> publishReply({
+    required PostEntity parentPost,
+    required String content,
+    required NostrSigner signer,
+    String? spoilerWarning,
+  }) async => parentPost;
 }
 
 class _FakeWorkRepo implements IWorkRepository {
@@ -133,6 +150,8 @@ class _FakeWorkRepo implements IWorkRepository {
     List<String>? genreSlugs,
     int limit = 50,
     DateTime? since,
+    DateTime? until,
+    String? search,
   }) => Stream.fromIterable([_sampleWork1, _sampleWork2]);
 
   @override
@@ -294,6 +313,10 @@ Widget _wrapWithScope(Widget child) {
   return ProviderScope(
     overrides: [
       cachePersistenceProvider.overrideWithValue(MemoryCachePersistence()),
+      libraryPersistenceProvider.overrideWithValue(MemoryCachePersistence()),
+      appPreferencesPersistenceProvider.overrideWithValue(
+        MemoryCachePersistence(),
+      ),
       feedRepositoryProvider.overrideWithValue(_FakeFeedRepo()),
       workRepositoryProvider.overrideWithValue(_FakeWorkRepo()),
       profileRepositoryProvider.overrideWithValue(_FakeProfileRepo()),
@@ -326,7 +349,7 @@ void main() {
 
     await tester.tap(find.text('Biblioteca'));
     await tester.pumpAndSettle();
-    expect(find.text('Minha Biblioteca (NIP-51)'), findsOneWidget);
+    expect(find.text('Minha Biblioteca'), findsOneWidget);
 
     await tester.tap(find.text('Perfil'));
     await tester.pumpAndSettle();

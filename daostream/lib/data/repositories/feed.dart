@@ -114,6 +114,50 @@ class FeedRepository implements IFeedRepository {
   }
 
   @override
+  Stream<PostEntity> listenToThreadReplies(
+    String rootEventId, {
+    int limit = 100,
+    MuteListEntity? activeMuteList,
+  }) async* {
+    final normalizedRoot = rootEventId.trim().toLowerCase();
+    if (!isValidHex64(normalizedRoot)) return;
+
+    try {
+      await _nostrDataSource.initRelays();
+    } catch (e, st) {
+      yield* Stream<PostEntity>.error(e, st);
+      return;
+    }
+
+    final seenIds = <String>{};
+    await for (final event in _nostrDataSource.subscribeFilters([
+      NostrFilter(
+        kinds: const [NostrKinds.shortTextNote],
+        e: [normalizedRoot],
+        limit: limit,
+      ),
+    ])) {
+      _localStore?.upsertEvent(event);
+      final post = _postMapper.tryFromNostrEvent(event);
+      if (post == null || post.id == normalizedRoot || !seenIds.add(post.id)) {
+        continue;
+      }
+
+      if (activeMuteList != null &&
+          (activeMuteList.isPubKeyMuted(post.authorPubKey) ||
+              activeMuteList.isEventMuted(post.id) ||
+              activeMuteList.matchesContentOrTags(
+                post.content,
+                post.tags.map((t) => t.name),
+              ))) {
+        continue;
+      }
+
+      yield post;
+    }
+  }
+
+  @override
   Future<void> publishPost({
     required String content,
     required NostrSigner signer,
@@ -128,5 +172,57 @@ class FeedRepository implements IFeedRepository {
       referencedWork: referencedWork,
       spoilerWarning: spoilerWarning,
     );
+  }
+
+  @override
+  Future<PostEntity> publishReply({
+    required PostEntity parentPost,
+    required String content,
+    required NostrSigner signer,
+    String? spoilerWarning,
+  }) async {
+    final trimmedContent = content.trim();
+    if (trimmedContent.isEmpty) {
+      throw ArgumentError.value(
+        content,
+        'content',
+        'Resposta não pode ser vazia.',
+      );
+    }
+
+    final rootId = parentPost.rootEventId ?? parentPost.id;
+    final isReplyingToRoot = parentPost.rootEventId == null;
+
+    // NIP-10: marcadores explícitos `root` e `reply`.
+    final tags = <List<String>>[
+      ['e', rootId.toLowerCase(), '', 'root'],
+      if (!isReplyingToRoot) ['e', parentPost.id.toLowerCase(), '', 'reply'],
+      ['p', parentPost.authorPubKey.toLowerCase()],
+      if (parentPost.referencedWorkCoordinate != null)
+        ['a', parentPost.referencedWorkCoordinate!.toTagValue()],
+      if (spoilerWarning != null && spoilerWarning.trim().isNotEmpty)
+        ['content-warning', spoilerWarning.trim()],
+    ];
+
+    final event = await _nostrDataSource.publishEvent(
+      kind: NostrKinds.shortTextNote,
+      content: trimmedContent,
+      tags: tags,
+      signer: signer,
+    );
+    _localStore?.upsertEvent(event);
+
+    return _postMapper.tryFromNostrEvent(event) ??
+        PostEntity(
+          id: event.id?.toLowerCase() ?? '',
+          authorPubKey: event.pubkey.toLowerCase(),
+          content: trimmedContent,
+          createdAt: event.createdAt?.toUtc() ?? DateTime.now().toUtc(),
+          rootEventId: rootId.toLowerCase(),
+          replyToEventId: isReplyingToRoot ? null : parentPost.id.toLowerCase(),
+          referencedWorkCoordinate: parentPost.referencedWorkCoordinate,
+          spoilerWarning: spoilerWarning?.trim(),
+          tags: const [],
+        );
   }
 }

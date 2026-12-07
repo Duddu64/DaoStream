@@ -10,6 +10,8 @@ abstract interface class IWorkRepository {
     List<String>? genreSlugs,
     int limit = 50,
     DateTime? since,
+    DateTime? until,
+    String? search,
   });
 
   List<WorkEntity> searchLocalWorks({

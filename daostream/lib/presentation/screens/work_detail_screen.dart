@@ -1,9 +1,12 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/external_url_launcher.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/reading_list.dart';
 import '../../domain/entities/review.dart';
@@ -11,9 +14,12 @@ import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/work_detail_controller.dart';
+import '../widgets/post_composer_sheet.dart';
 import '../widgets/spoiler_shield.dart';
 import 'publish_chapter_screen.dart';
+import 'publish_work_screen.dart';
 import 'reader_screen.dart';
+import 'user_profile_screen.dart';
 
 class WorkDetailScreen extends ConsumerStatefulWidget {
   final WorkEntity work;
@@ -27,11 +33,40 @@ class WorkDetailScreen extends ConsumerStatefulWidget {
 class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  late WorkEntity _work;
 
   @override
   void initState() {
     super.initState();
+    _work = widget.work;
     _tabController = TabController(length: 3, vsync: this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(libraryControllerProvider.notifier).hydrateWorkMetadata(_work);
+      }
+    });
+  }
+
+  Future<void> _editWork() async {
+    final updated = await Navigator.of(context).push<WorkEntity>(
+      MaterialPageRoute<WorkEntity>(
+        builder: (_) => PublishWorkScreen(existingWork: _work),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _work = updated);
+    }
+  }
+
+  Future<void> _openExternalUrl(String url) async {
+    final launched = await ref.read(safeUrlLauncherProvider)(url);
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível abrir o link oficial.'),
+        ),
+      );
+    }
   }
 
   @override
@@ -90,8 +125,12 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
 
   @override
   Widget build(BuildContext context) {
-    final work = widget.work;
+    final work = _work;
     final theme = Theme.of(context);
+    final authSession = ref.watch(authControllerProvider).value;
+    final isWorkCreator =
+        authSession?.pubKeyHex?.toLowerCase() ==
+        work.creatorPubKey.toLowerCase();
     final library = ref.watch(libraryControllerProvider);
     final statusCategory = library.categoryOf(work.coordinate);
     final isFav = library.isFavorite(work.coordinate);
@@ -101,6 +140,25 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
     final reviewsAsync = ref.watch(workReviewsProvider(work.coordinate));
     final commentsAsync = ref.watch(addressCommentsProvider(work.coordinate));
 
+    final chapters = chaptersAsync.value ?? const <ChapterEntity>[];
+    ChapterEntity? resumeChapter;
+    var resumePage = 0;
+    var resumeScrollRatio = 0.0;
+    if (chapters.isNotEmpty) {
+      if (progress != null) {
+        for (final ch in chapters) {
+          if (ch.coordinate == progress.lastChapterCoordinate ||
+              ch.chapterNumberRaw == progress.lastChapterNumber) {
+            resumeChapter = ch;
+            resumePage = progress.currentPage;
+            resumeScrollRatio = progress.scrollRatio;
+            break;
+          }
+        }
+      }
+      resumeChapter ??= chapters.first;
+    }
+
     final reviews = reviewsAsync.value ?? const <ReviewEntity>[];
     final avgScore = reviews.isEmpty
         ? null
@@ -108,180 +166,345 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
               reviews.length;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(work.title),
-        actions: [
-          IconButton(
-            tooltip: isFav ? 'Remover dos favoritos' : 'Favoritar',
-            icon: Icon(isFav ? Icons.favorite : Icons.favorite_border),
-            onPressed: () => ref
-                .read(libraryControllerProvider.notifier)
-                .setWorkStatusCategory(work, ReadingListCategory.favorites),
+      body: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverAppBar(
+            pinned: true,
+            title: Text(work.title),
+            actions: [
+              if (isWorkCreator)
+                IconButton(
+                  tooltip: 'Editar obra (kind 35001)',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: _editWork,
+                ),
+              IconButton(
+                tooltip: 'Perfil do criador',
+                icon: const Icon(Icons.person_outline),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          UserProfileScreen(pubKeyHex: work.creatorPubKey),
+                    ),
+                  );
+                },
+              ),
+              IconButton(
+                tooltip: 'Comentar no feed sobre esta obra',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () {
+                  showModalBottomSheet<bool>(
+                    context: context,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) => PostComposerSheet(initialWork: work),
+                  );
+                },
+              ),
+              IconButton(
+                tooltip: isFav ? 'Remover dos favoritos' : 'Favoritar',
+                icon: Icon(isFav ? Icons.favorite : Icons.favorite_border),
+                onPressed: () => ref
+                    .read(libraryControllerProvider.notifier)
+                    .setWorkStatusCategory(work, ReadingListCategory.favorites),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          SliverToBoxAdapter(
+            child: Stack(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: SizedBox(
-                    width: 96,
-                    height: 136,
-                    child: work.coverUrl.isNotEmpty
-                        ? Image.network(
+                if (work.coverUrl.isNotEmpty)
+                  Positioned.fill(
+                    child: ClipRect(
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                        child: Opacity(
+                          opacity: theme.brightness == Brightness.dark
+                              ? 0.22
+                              : 0.14,
+                          child: Image.network(
                             work.coverUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
-                              color: theme.colorScheme.surfaceContainerHighest,
-                              child: const Icon(Icons.auto_stories),
-                            ),
-                          )
-                        : Container(
-                            color: theme.colorScheme.surfaceContainerHighest,
-                            child: const Icon(Icons.auto_stories),
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
                           ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        work.title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      if (work.altTitles.isNotEmpty)
-                        Text(
-                          work.altTitles.first.title,
-                          style: theme.textTheme.bodySmall?.copyWith(
+                    ),
+                  ),
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          theme.colorScheme.surface.withValues(alpha: 0.35),
+                          theme.colorScheme.surface,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Hero(
+                            tag: 'work-cover-${work.canonicalKey}',
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: SizedBox(
+                                width: 96,
+                                height: 138,
+                                child: work.coverUrl.isNotEmpty
+                                    ? Image.network(
+                                        work.coverUrl,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) => Container(
+                                          color: theme
+                                              .colorScheme
+                                              .surfaceContainerHighest,
+                                          child: const Icon(
+                                            Icons.auto_stories_outlined,
+                                          ),
+                                        ),
+                                      )
+                                    : Container(
+                                        color: theme
+                                            .colorScheme
+                                            .surfaceContainerHighest,
+                                        child: const Icon(
+                                          Icons.auto_stories_outlined,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  work.title,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (work.altTitles.isNotEmpty)
+                                  Text(
+                                    work.altTitles.first.title,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    Chip(
+                                      label: Text(
+                                        work.workType.name.toUpperCase(),
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    Chip(
+                                      label: Text(work.status.name),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    if (avgScore != null)
+                                      Chip(
+                                        avatar: const Icon(
+                                          Icons.star_rounded,
+                                          size: 15,
+                                          color: Colors.amber,
+                                        ),
+                                        label: Text(
+                                          '${avgScore.toStringAsFixed(1)} (${reviews.length})',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (resumeChapter != null)
+                                      FilledButton.icon(
+                                        onPressed: () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => ReaderScreen(
+                                                work: work,
+                                                chapter: resumeChapter!,
+                                                allChapters: chapters,
+                                                initialPage: resumePage,
+                                                initialScrollRatio:
+                                                    resumeScrollRatio,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.play_arrow_rounded,
+                                        ),
+                                        label: Text(
+                                          progress?.lastChapterNumber != null
+                                              ? 'Continuar Cap. ${resumeChapter.chapterNumberRaw}${resumePage > 0 ? ' (Pág. ${resumePage + 1})' : ''}'
+                                              : 'Começar Cap. ${resumeChapter.chapterNumberRaw}',
+                                        ),
+                                      ),
+                                    FilledButton.tonalIcon(
+                                      onPressed: _selectReadingStatus,
+                                      icon: const Icon(
+                                        Icons.bookmark_add_outlined,
+                                      ),
+                                      label: Text(
+                                        statusCategory?.defaultTitle ??
+                                            'Na biblioteca',
+                                      ),
+                                    ),
+                                    if (work.officialLinks.isNotEmpty)
+                                      OutlinedButton.icon(
+                                        onPressed: () => _openExternalUrl(
+                                          work.officialLinks.first,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.open_in_new,
+                                          size: 16,
+                                        ),
+                                        label: const Text('Site oficial'),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (work.summary.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          work.summary,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          Chip(
-                            label: Text(work.workType.name.toUpperCase()),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          Chip(
-                            label: Text(work.status.name),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          if (avgScore != null)
-                            Chip(
-                              avatar: const Icon(Icons.star, size: 15),
-                              label: Text(
-                                '${avgScore.toStringAsFixed(1)} (${reviews.length})',
-                              ),
+                      ),
+                    if (work.genres.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        child: SizedBox(
+                          height: 32,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: work.genres.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 6),
+                            itemBuilder: (_, idx) => Chip(
+                              label: Text(work.genres[idx].name),
                               visualDensity: VisualDensity.compact,
                             ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _selectReadingStatus,
-                            icon: const Icon(Icons.bookmark_add_outlined),
-                            label: Text(
-                              statusCategory?.defaultTitle ?? 'Na biblioteca',
-                            ),
                           ),
-                          if (progress?.lastChapterNumber != null)
-                            Chip(
-                              avatar: const Icon(Icons.history, size: 15),
-                              label: Text('Cap. ${progress!.lastChapterNumber}'),
-                            ),
-                        ],
+                        ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
               ],
             ),
           ),
-          if (work.summary.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                work.summary,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium,
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _WorkTabBarDelegate(
+              TabBar(
+                controller: _tabController,
+                tabs: const [
+                  Tab(text: 'Capítulos'),
+                  Tab(text: 'Reviews'),
+                  Tab(text: 'Discussão'),
+                ],
               ),
-            ),
-          if (work.genres.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: SizedBox(
-                height: 32,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: work.genres.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (_, idx) => Chip(
-                    label: Text(work.genres[idx].name),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-              ),
-            ),
-          TabBar(
-            controller: _tabController,
-            tabs: const [
-              Tab(text: 'Capítulos'),
-              Tab(text: 'Reviews'),
-              Tab(text: 'Discussão'),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _ChaptersTab(
-                  work: work,
-                  chaptersAsync: chaptersAsync,
-                  readChapters: progress?.readChapters ?? const {},
-                ),
-                _ReviewsTab(
-                  reviewsAsync: reviewsAsync,
-                  onWriteReview: _openReviewComposer,
-                ),
-                _WorkDiscussionTab(
-                  workCoordinate: work.coordinate,
-                  commentsAsync: commentsAsync,
-                ),
-              ],
+              theme.colorScheme.surface,
             ),
           ),
         ],
+        body: TabBarView(
+          controller: _tabController,
+          children: [
+            _ChaptersTab(
+              work: work,
+              chaptersAsync: chaptersAsync,
+              readChapters: progress?.readChapters ?? const {},
+              currentUserPubKey: authSession?.pubKeyHex?.toLowerCase(),
+              onOpenExternalUrl: _openExternalUrl,
+            ),
+            _ReviewsTab(
+              reviewsAsync: reviewsAsync,
+              onWriteReview: _openReviewComposer,
+            ),
+            _WorkDiscussionTab(
+              workCoordinate: work.coordinate,
+              commentsAsync: commentsAsync,
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _WorkTabBarDelegate extends SliverPersistentHeaderDelegate {
+  final TabBar tabBar;
+  final Color backgroundColor;
+
+  _WorkTabBarDelegate(this.tabBar, this.backgroundColor);
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Material(color: backgroundColor, child: tabBar);
+  }
+
+  @override
+  bool shouldRebuild(covariant _WorkTabBarDelegate oldDelegate) =>
+      tabBar != oldDelegate.tabBar ||
+      backgroundColor != oldDelegate.backgroundColor;
 }
 
 class _ChaptersTab extends StatelessWidget {
   final WorkEntity work;
   final AsyncValue<List<ChapterEntity>> chaptersAsync;
   final Set<String> readChapters;
+  final String? currentUserPubKey;
+  final Future<void> Function(String url) onOpenExternalUrl;
 
   const _ChaptersTab({
     required this.work,
     required this.chaptersAsync,
     required this.readChapters,
+    this.currentUserPubKey,
+    required this.onOpenExternalUrl,
   });
 
   @override
@@ -335,6 +558,11 @@ class _ChaptersTab extends StatelessWidget {
                     ChapterSourceType.communityScanlation => 'Scan',
                   };
 
+                  final isPublisher =
+                      currentUserPubKey != null &&
+                      currentUserPubKey ==
+                          chapter.publisherPubKey.toLowerCase();
+
                   return Card(
                     child: ListTile(
                       leading: Icon(
@@ -348,7 +576,37 @@ class _ChaptersTab extends StatelessWidget {
                       subtitle: Text(
                         '${chapter.language} • $sourceLabel${chapter.groupName != null ? ' • ${chapter.groupName}' : ''}',
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (chapter.isExternalOnly &&
+                              chapter.externalUrl != null)
+                            IconButton(
+                              tooltip: 'Abrir link oficial',
+                              icon: const Icon(Icons.open_in_new, size: 18),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  onOpenExternalUrl(chapter.externalUrl!),
+                            ),
+                          if (isPublisher)
+                            IconButton(
+                              tooltip: 'Editar capítulo (kind 35002)',
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => PublishChapterScreen(
+                                      work: work,
+                                      existingChapter: chapter,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          const Icon(Icons.chevron_right),
+                        ],
+                      ),
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(

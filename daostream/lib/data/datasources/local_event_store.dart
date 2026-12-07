@@ -65,6 +65,19 @@ abstract interface class ILocalEventStore {
   void clear();
 }
 
+/// Extensão de [ILocalEventStore] com ciclo de vida gerenciado (hidratação,
+/// flush/checkpoint, inspeção de tamanho em disco e limpeza completa).
+abstract interface class IManagedLocalEventStore implements ILocalEventStore {
+  String get storageEngineLabel;
+  bool get isHydrated;
+
+  Future<int> hydrate();
+  Future<void> flushNow();
+  Future<int> persistedSizeBytes();
+  Future<void> clearAll();
+  void dispose();
+}
+
 /// Implementação indexada em memória com reconciliação completa NIP-01/NIP-09,
 /// busca normalizada por relevância e exportação/importação JSON para cache em disco.
 class IndexedLocalEventStore implements ILocalEventStore {

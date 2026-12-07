@@ -4,10 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../domain/entities/interaction.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/entities/user_profile.dart';
+import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/interaction_controller.dart';
 import '../controllers/profile_controller.dart';
+import '../screens/post_thread_screen.dart';
+import '../screens/user_profile_screen.dart';
+import '../screens/work_detail_screen.dart';
 import 'spoiler_shield.dart';
 import 'zap_dialog.dart';
 
@@ -15,12 +21,22 @@ class PostCard extends ConsumerStatefulWidget {
   final PostEntity post;
   final VoidCallback? onReport;
   final VoidCallback? onMuteAuthor;
+  final VoidCallback? onReplyTap;
+  final VoidCallback? onDeleted;
+  final bool enableProfileNavigation;
+  final bool enableThreadNavigation;
+  final bool fullContent;
 
   const PostCard({
     super.key,
     required this.post,
     this.onReport,
     this.onMuteAuthor,
+    this.onReplyTap,
+    this.onDeleted,
+    this.enableProfileNavigation = true,
+    this.enableThreadNavigation = true,
+    this.fullContent = false,
   });
 
   @override
@@ -32,8 +48,8 @@ class _PostCardState extends ConsumerState<PostCard> {
   bool _reposted = false;
   bool _busyAction = false;
 
-  Future<void> _handleLike() async {
-    if (_busyAction || _liked) return;
+  Future<void> _handleLike(bool alreadyLiked) async {
+    if (_busyAction || alreadyLiked) return;
     final session = await ref.read(authControllerProvider.future);
     if (!mounted) return;
     if (!session.isAuthenticated) {
@@ -67,14 +83,16 @@ class _PostCardState extends ConsumerState<PostCard> {
     }
   }
 
-  Future<void> _handleRepost() async {
-    if (_busyAction || _reposted) return;
+  Future<void> _handleRepost(bool alreadyReposted) async {
+    if (_busyAction || alreadyReposted) return;
     final session = await ref.read(authControllerProvider.future);
     if (!mounted) return;
     if (!session.isAuthenticated) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Entre com uma conta NOSTR na aba Perfil para repostar.'),
+          content: Text(
+            'Entre com uma conta NOSTR na aba Perfil para repostar.',
+          ),
         ),
       );
       return;
@@ -127,17 +145,147 @@ class _PostCardState extends ConsumerState<PostCard> {
     );
   }
 
+  Future<void> _handleDelete() async {
+    if (_busyAction) return;
+    final session = await ref.read(authControllerProvider.future);
+    if (!mounted || !session.isAuthenticated) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Excluir post (NIP-09)?'),
+        content: const Text(
+          'Um evento de exclusão (kind: 5) será enviado aos relays solicitando a remoção deste post.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyAction = true);
+    try {
+      await ref.read(libraryRepositoryProvider).publishDeletion(
+        signer: session.signer!,
+        eventIds: [widget.post.id],
+        kinds: const [NostrKinds.shortTextNote],
+        reason: 'Deleted by author',
+      );
+      ref.read(deletedEventIdsProvider.notifier).markDeleted(widget.post.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Exclusão NIP-09 enviada aos relays.')),
+      );
+      widget.onDeleted?.call();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao excluir post: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _busyAction = false);
+    }
+  }
+
+  void _openAuthorProfile() {
+    if (!widget.enableProfileNavigation) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UserProfileScreen(pubKeyHex: widget.post.authorPubKey),
+      ),
+    );
+  }
+
+  void _openThread() {
+    if (widget.onReplyTap != null) {
+      widget.onReplyTap!();
+      return;
+    }
+    if (!widget.enableThreadNavigation) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PostThreadScreen(rootPost: widget.post),
+      ),
+    );
+  }
+
+  void _openReferencedWork(
+    AddressableCoordinate coord,
+    WorkEntity? resolvedWork,
+  ) {
+    final targetWork =
+        resolvedWork ??
+        WorkEntity(
+          id: coord.identifier,
+          coordinate: coord,
+          creatorPubKey: coord.pubkey,
+          title: coord.identifier,
+          updatedAt: widget.post.createdAt,
+        );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkDetailScreen(work: targetWork),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
     final theme = Theme.of(context);
     final profileAsync = ref.watch(profileByPubKeyProvider(post.authorPubKey));
     final profile = profileAsync.value;
+    final authSession = ref.watch(authControllerProvider).value;
+    final isOwnPost =
+        authSession?.pubKeyHex?.toLowerCase() ==
+        post.authorPubKey.toLowerCase();
+
+    final summary =
+        ref.watch(postInteractionSummaryProvider(post.id)).value ??
+        const InteractionSummary();
+    final isLiked = _liked || summary.likedByCurrentUser;
+    final isReposted = _reposted || summary.repostedByCurrentUser;
+    final likesCount =
+        summary.likesCount + (_liked && !summary.likedByCurrentUser ? 1 : 0);
+    final repostsCount =
+        summary.repostsCount +
+        (_reposted && !summary.repostedByCurrentUser ? 1 : 0);
+    final zapSats = summary.zapsSatsTotal;
+
+    final referencedCoord = post.referencedWorkCoordinate;
+    final resolvedWork = referencedCoord != null
+        ? ref.watch(workByCoordinateProvider(referencedCoord)).value
+        : null;
+
     final shortNpub = Nip19Helper.formatShortPubKey(post.authorPubKey);
-    final authorLabel = profile?.preferredName.isNotEmpty == true &&
+    final authorLabel =
+        profile?.preferredName.isNotEmpty == true &&
             profile!.preferredName != post.authorPubKey
         ? profile.preferredName
         : shortNpub;
+
+    final bodyContent = post.hasSpoilerWarning
+        ? SpoilerShield(
+            warning: post.spoilerWarning!,
+            child: Text(
+              post.content,
+              maxLines: widget.fullContent ? null : 8,
+              overflow: widget.fullContent ? null : TextOverflow.ellipsis,
+            ),
+          )
+        : Text(
+            post.content,
+            maxLines: widget.fullContent ? null : 8,
+            overflow: widget.fullContent ? null : TextOverflow.ellipsis,
+          );
 
     return Card(
       child: Padding(
@@ -147,56 +295,73 @@ class _PostCardState extends ConsumerState<PostCard> {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  foregroundImage: profile?.pictureUrl != null
-                      ? NetworkImage(profile!.pictureUrl!)
-                      : null,
-                  child: Text(
-                    authorLabel.isNotEmpty
-                        ? authorLabel.characters.first.toUpperCase()
-                        : '?',
-                    style: theme.textTheme.labelMedium,
-                  ),
-                ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: widget.enableProfileNavigation
+                        ? _openAuthorProfile
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
                         children: [
-                          Flexible(
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor: theme.colorScheme.primaryContainer,
+                            foregroundImage: profile?.pictureUrl != null
+                                ? NetworkImage(profile!.pictureUrl!)
+                                : null,
                             child: Text(
-                              authorLabel,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                              authorLabel.isNotEmpty
+                                  ? authorLabel.characters.first.toUpperCase()
+                                  : '?',
+                              style: theme.textTheme.labelMedium,
                             ),
                           ),
-                          if (profile?.nip05Verified == true) ...[
-                            const SizedBox(width: 4),
-                            Tooltip(
-                              message: 'NIP-05 verificado: ${profile!.nip05}',
-                              child: Icon(
-                                Icons.verified,
-                                size: 15,
-                                color: theme.colorScheme.primary,
-                              ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        authorLabel,
+                                        style: theme.textTheme.labelLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (profile?.nip05Verified == true) ...[
+                                      const SizedBox(width: 4),
+                                      Tooltip(
+                                        message:
+                                            'NIP-05 verificado: ${profile!.nip05}',
+                                        child: Icon(
+                                          Icons.verified,
+                                          size: 15,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                Text(
+                                  profile?.nip05 ?? shortNpub,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ],
                       ),
-                      Text(
-                        profile?.nip05 ?? shortNpub,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -208,33 +373,28 @@ class _PostCardState extends ConsumerState<PostCard> {
                 ),
               ],
             ),
-            if (post.referencedWorkCoordinate != null) ...[
+            if (referencedCoord != null) ...[
               const SizedBox(height: 8),
-              Chip(
+              ActionChip(
                 avatar: const Icon(Icons.auto_stories_outlined, size: 16),
                 label: Text(
-                  'Obra: ${post.referencedWorkCoordinate!.identifier}',
+                  'Obra: ${resolvedWork?.title ?? referencedCoord.identifier}',
                   overflow: TextOverflow.ellipsis,
                 ),
                 visualDensity: VisualDensity.compact,
+                onPressed: () =>
+                    _openReferencedWork(referencedCoord, resolvedWork),
               ),
             ],
             const SizedBox(height: 10),
-            if (post.hasSpoilerWarning)
-              SpoilerShield(
-                warning: post.spoilerWarning!,
-                child: Text(
-                  post.content,
-                  maxLines: 8,
-                  overflow: TextOverflow.ellipsis,
-                ),
+            if (widget.enableThreadNavigation && !post.hasSpoilerWarning)
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: _openThread,
+                child: SizedBox(width: double.infinity, child: bodyContent),
               )
             else
-              Text(
-                post.content,
-                maxLines: 8,
-                overflow: TextOverflow.ellipsis,
-              ),
+              bodyContent,
             if (post.tags.isNotEmpty) ...[
               const SizedBox(height: 10),
               Wrap(
@@ -257,45 +417,56 @@ class _PostCardState extends ConsumerState<PostCard> {
             const SizedBox(height: 6),
             Row(
               children: [
-                IconButton(
+                _ActionCounterButton(
+                  tooltip: 'Responder / Thread (NIP-10)',
+                  icon: Icons.chat_bubble_outline,
+                  onPressed: _openThread,
+                ),
+                const SizedBox(width: 2),
+                _ActionCounterButton(
                   tooltip: 'Curtir (NIP-25)',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    _liked ? Icons.favorite : Icons.favorite_border,
-                    size: 18,
-                    color: _liked ? Colors.redAccent : null,
-                  ),
-                  onPressed: _handleLike,
+                  icon: isLiked ? Icons.favorite : Icons.favorite_border,
+                  color: isLiked ? Colors.redAccent : null,
+                  label: likesCount > 0 ? _formatCompactCount(likesCount) : null,
+                  onPressed: () => _handleLike(isLiked),
                 ),
-                IconButton(
+                const SizedBox(width: 2),
+                _ActionCounterButton(
                   tooltip: 'Repostar (NIP-18)',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    Icons.repeat,
-                    size: 18,
-                    color: _reposted ? theme.colorScheme.primary : null,
-                  ),
-                  onPressed: _handleRepost,
+                  icon: Icons.repeat,
+                  color: isReposted ? theme.colorScheme.primary : null,
+                  label: repostsCount > 0
+                      ? _formatCompactCount(repostsCount)
+                      : null,
+                  onPressed: () => _handleRepost(isReposted),
                 ),
-                IconButton(
+                const SizedBox(width: 2),
+                _ActionCounterButton(
                   tooltip: 'Enviar Zap (NIP-57)',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    Icons.bolt,
-                    size: 19,
-                    color: profile?.lud16 != null ? Colors.amber : null,
-                  ),
+                  icon: Icons.bolt,
+                  iconSize: 19,
+                  color: (zapSats > 0 || profile?.lud16 != null)
+                      ? Colors.amber
+                      : null,
+                  label: zapSats > 0 ? '${_formatCompactCount(zapSats)} sats' : null,
                   onPressed: () => _handleZap(profile, authorLabel),
                 ),
                 const Spacer(),
-                if (widget.onMuteAuthor != null)
+                if (isOwnPost)
+                  IconButton(
+                    tooltip: 'Excluir post (NIP-09)',
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _handleDelete,
+                  ),
+                if (!isOwnPost && widget.onMuteAuthor != null)
                   IconButton(
                     tooltip: 'Silenciar autor (NIP-51)',
                     icon: const Icon(Icons.person_off_outlined, size: 18),
                     visualDensity: VisualDensity.compact,
                     onPressed: widget.onMuteAuthor,
                   ),
-                if (widget.onReport != null)
+                if (!isOwnPost && widget.onReport != null)
                   IconButton(
                     tooltip: 'Denunciar (NIP-56)',
                     icon: const Icon(Icons.flag_outlined, size: 18),
@@ -308,6 +479,12 @@ class _PostCardState extends ConsumerState<PostCard> {
         ),
       ),
     );
+  }
+
+  String _formatCompactCount(int value) {
+    if (value >= 1000000) return '${(value / 1000000).toStringAsFixed(1)}M';
+    if (value >= 1000) return '${(value / 1000).toStringAsFixed(1)}k';
+    return '$value';
   }
 
   String _formatRelativeTime(DateTime timestamp) {
@@ -323,5 +500,58 @@ class _PostCardState extends ConsumerState<PostCard> {
     final dd = local.day.toString().padLeft(2, '0');
     final mm = local.month.toString().padLeft(2, '0');
     return '$dd/$mm/${local.year}';
+  }
+}
+
+class _ActionCounterButton extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final double iconSize;
+  final Color? color;
+  final String? label;
+  final VoidCallback onPressed;
+
+  const _ActionCounterButton({
+    required this.tooltip,
+    required this.icon,
+    this.iconSize = 18,
+    this.color,
+    this.label,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: iconSize,
+                color: color ?? theme.colorScheme.onSurfaceVariant,
+              ),
+              if (label != null) ...[
+                const SizedBox(width: 4),
+                Text(
+                  label!,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: color ?? theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

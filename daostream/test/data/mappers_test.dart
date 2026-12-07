@@ -1,6 +1,7 @@
 import 'package:daostream/core/nostr/nostr_kinds.dart';
-import 'package:daostream/data/mappers/manhua_mapper.dart';
 import 'package:daostream/data/mappers/post_mapper.dart';
+import 'package:daostream/data/mappers/work_mapper.dart';
+import 'package:daostream/domain/entities/work.dart';
 import 'package:dart_nostr/dart_nostr.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,10 +65,10 @@ void main() {
     });
   });
 
-  group('ManhuaMapper', () {
-    final mapper = ManhuaMapper();
+  group('WorkMapper defensive parsing', () {
+    final mapper = WorkMapper();
 
-    test('sanitizes cover URL and extracts canonical coordinate', () {
+    test('sanitizes cover URL, drops unsafe schemes, and defaults invalid status', () {
       final safeEvent = NostrEvent.fromPartialData(
         kind: NostrKinds.daoStreamWork,
         content: 'Sinopse',
@@ -86,11 +87,11 @@ void main() {
       expect(work, isNotNull);
       expect(work!.id, 'omniscient-reader');
       expect(
-        work.coordinate?.toTagValue(),
+        work.coordinate.toTagValue(),
         '${NostrKinds.daoStreamWork}:${keyPair.public.toLowerCase()}:omniscient-reader',
       );
       expect(work.coverUrl, 'https://blossom.example.com/cover.webp');
-      expect(work.status, 'completed');
+      expect(work.status, WorkStatus.completed);
       expect(work.genres.length, 1);
 
       final unsafeImageEvent = NostrEvent.fromPartialData(
@@ -107,7 +108,7 @@ void main() {
       final unsafeWork = mapper.tryFromNostrEvent(unsafeImageEvent);
       expect(unsafeWork, isNotNull);
       expect(unsafeWork!.coverUrl, isEmpty);
-      expect(unsafeWork.status, 'ongoing');
+      expect(unsafeWork.status, WorkStatus.ongoing);
     });
   });
 }
