@@ -265,11 +265,12 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
                 return LayoutBuilder(
                   builder: (context, constraints) {
-                    final crossAxisCount = constraints.maxWidth >= 900
-                        ? 5
-                        : constraints.maxWidth >= 600
-                        ? 3
-                        : 2;
+                    // Grade densa estilo Instagram Explore (3 colunas mobile, 4 tablet, 6 desktop)
+                    final crossAxisCount = constraints.maxWidth >= 1000
+                        ? 6
+                        : constraints.maxWidth >= 640
+                        ? 4
+                        : 3;
                     return RefreshIndicator(
                       onRefresh: () =>
                           ref.read(catalogWorksProvider.notifier).refresh(),
@@ -278,13 +279,13 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                           Expanded(
                             child: GridView.builder(
                               controller: _scrollController,
-                              padding: const EdgeInsets.all(12),
+                              padding: const EdgeInsets.all(6),
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: crossAxisCount,
-                                    mainAxisSpacing: 12,
-                                    crossAxisSpacing: 12,
-                                    childAspectRatio: 0.65,
+                                    mainAxisSpacing: 6,
+                                    crossAxisSpacing: 6,
+                                    childAspectRatio: 0.68,
                                   ),
                               itemCount: works.length,
                               itemBuilder: (context, index) {

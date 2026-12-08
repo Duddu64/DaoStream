@@ -11,6 +11,7 @@ import 'presentation/controllers/preferences_controller.dart';
 import 'presentation/controllers/theme_controller.dart';
 import 'presentation/screens/app_shell.dart';
 import 'presentation/theme/app_theme.dart';
+import 'presentation/widgets/theme_wallpaper_backdrop.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,21 +39,24 @@ class _MainAppState extends ConsumerState<MainApp> {
 
   @override
   Widget build(BuildContext context) {
-    final appThemeMode = ref.watch(appThemeModeProvider);
+    final themeConfig = ref.watch(daoThemeConfigProvider);
 
-    final (ThemeMode flutterMode, ThemeData darkTheme) = switch (appThemeMode) {
-      AppThemeMode.system => (ThemeMode.system, AppTheme.dark()),
-      AppThemeMode.light => (ThemeMode.light, AppTheme.dark()),
-      AppThemeMode.dark => (ThemeMode.dark, AppTheme.dark()),
-      AppThemeMode.amoled => (ThemeMode.dark, AppTheme.amoled()),
+    final flutterMode = switch (themeConfig.mode) {
+      AppThemeMode.system => ThemeMode.system,
+      AppThemeMode.light => ThemeMode.light,
+      AppThemeMode.dark || AppThemeMode.amoled => ThemeMode.dark,
     };
 
     return MaterialApp(
       title: 'DaoStream',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: darkTheme,
+      theme: themeConfig.buildThemeData(brightness: Brightness.light),
+      darkTheme: themeConfig.buildThemeData(brightness: Brightness.dark),
       themeMode: flutterMode,
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        return ThemeWallpaperBackdrop(child: child);
+      },
       home: const AppShell(),
     );
   }

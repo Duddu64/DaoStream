@@ -4,14 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/network.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
+import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/catalog_controller.dart';
 import '../controllers/feed_controller.dart';
+import '../controllers/library_controller.dart';
 import '../controllers/notifications_controller.dart';
+import '../controllers/theme_controller.dart';
 import '../widgets/post_card.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/skeleton_loader.dart';
 import 'messages_screen.dart';
 import 'notifications_screen.dart';
+import 'theme_factory_screen.dart';
+import 'work_detail_screen.dart';
 
 class FeedScreen extends ConsumerStatefulWidget {
   const FeedScreen({super.key});
@@ -134,9 +140,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           ),
           signer: session.signer!,
         );
-      } catch (_) {
-        // Silenciamento local permanece ativo mesmo offline.
-      }
+      } catch (_) {}
     }
 
     if (!context.mounted) return;
@@ -150,6 +154,25 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final feedAsync = ref.watch(manhuaFeedProvider);
     final mode = ref.watch(feedTimelineModeProvider);
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
+    final icons = ref.watch(daoIconsProvider);
+    final themeConfig = ref.watch(daoThemeConfigProvider);
+    final library = ref.watch(libraryControllerProvider);
+    final catalogWorks = ref.watch(catalogWorksProvider).value ?? const [];
+
+    // Combina obras em leitura recente + destaques do catálogo para a faixa estilo Stories
+    final highlightWorks = <WorkEntity>[];
+    final seenCoords = <String>{};
+    for (final progress in library.progressByWorkKey.values) {
+      final found = library.findWorkByCoordinate(progress.workCoordinate);
+      if (found != null && seenCoords.add(found.canonicalKey)) {
+        highlightWorks.add(found);
+      }
+    }
+    for (final work in catalogWorks.take(12)) {
+      if (seenCoords.add(work.canonicalKey)) {
+        highlightWorks.add(work);
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -163,13 +186,24 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Theme Factory',
+            icon: Icon(icons.themeFactory),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ThemeFactoryScreen(),
+                ),
+              );
+            },
+          ),
+          IconButton(
             tooltip: 'Notificações',
             icon: unreadCount > 0
                 ? Badge(
                     label: Text(unreadCount > 99 ? '99+' : '$unreadCount'),
-                    child: const Icon(Icons.notifications_outlined),
+                    child: Icon(icons.notifications),
                   )
-                : const Icon(Icons.notifications_outlined),
+                : Icon(icons.notifications),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -180,32 +214,31 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           ),
           IconButton(
             tooltip: 'Mensagens privadas (NIP-17)',
-            icon: const Icon(Icons.mail_outline),
+            icon: Icon(icons.messages),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const MessagesScreen()),
               );
             },
           ),
-          IconButton(
-            tooltip: 'Atualizar feed',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(manhuaFeedProvider.notifier).refresh(),
-          ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openComposer(context),
-        icon: const Icon(Icons.edit_outlined),
-        label: const Text('Postar'),
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 700),
+          constraints: const BoxConstraints(maxWidth: 680),
           child: Column(
             children: [
+              // Faixa horizontal estilo Stories (Novo Post + Continuar Lendo / Destaques)
+              _StoriesHighlightsBar(
+                works: highlightWorks.take(12).toList(growable: false),
+                ringColors: [
+                  themeConfig.primaryColor,
+                  themeConfig.secondaryColor,
+                ],
+                onCreatePost: () => _openComposer(context),
+              ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
                 child: SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<FeedTimelineMode>(
@@ -233,148 +266,272 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               Expanded(
                 child: feedAsync.when(
                   loading: () => const FeedSkeletonList(),
-              error: (err, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.cloud_off, size: 48),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Não foi possível carregar o feed.',
-                        style: Theme.of(context).textTheme.titleMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$err',
-                        style: Theme.of(context).textTheme.bodySmall,
-                        textAlign: TextAlign.center,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: () => ref.invalidate(manhuaFeedProvider),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Tentar novamente'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              data: (List<PostEntity> posts) {
-                if (posts.isEmpty) {
-                  return RefreshIndicator(
-                    onRefresh: () =>
-                        ref.read(manhuaFeedProvider.notifier).refresh(),
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [
-                        SizedBox(
-                          height: MediaQuery.sizeOf(context).height * 0.55,
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.menu_book_outlined, size: 48),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    mode == FeedTimelineMode.following
-                                        ? 'Nenhum post das contas que você segue.'
-                                        : 'Nenhum post encontrado ainda.',
-                                    style:
-                                        Theme.of(context).textTheme.titleMedium,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    mode == FeedTimelineMode.following
-                                        ? 'Conecte sua conta na aba Perfil ou mude para o feed Global.'
-                                        : 'Puxe para atualizar ou publique o primeiro post.',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            ),
+                  error: (err, _) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.cloud_off, size: 48),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Não foi possível carregar o feed.',
+                            style: Theme.of(context).textTheme.titleMedium,
+                            textAlign: TextAlign.center,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          Text(
+                            '$err',
+                            style: Theme.of(context).textTheme.bodySmall,
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            onPressed: () => ref.invalidate(manhuaFeedProvider),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Tentar novamente'),
+                          ),
+                        ],
+                      ),
                     ),
-                  );
-                }
-
-                final hasMore = ref.read(manhuaFeedProvider.notifier).hasMore;
-
-                return RefreshIndicator(
-                  onRefresh: () =>
-                      ref.read(manhuaFeedProvider.notifier).refresh(),
-                  child: ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
-                    itemCount: posts.length + 1,
-                    itemBuilder: (context, index) {
-                      if (index == posts.length) {
-                        if (_loadingMore) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(
-                              child: SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                  ),
+                  data: (List<PostEntity> posts) {
+                    if (posts.isEmpty) {
+                      return RefreshIndicator(
+                        onRefresh: () =>
+                            ref.read(manhuaFeedProvider.notifier).refresh(),
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            SizedBox(
+                              height: MediaQuery.sizeOf(context).height * 0.45,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.menu_book_outlined,
+                                        size: 46,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        mode == FeedTimelineMode.following
+                                            ? 'Nenhum post das contas que você segue.'
+                                            : 'Nenhum post encontrado ainda.',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        mode == FeedTimelineMode.following
+                                            ? 'Conecte sua conta no Perfil ou mude para o feed Global.'
+                                            : 'Puxe para atualizar ou toque em + para publicar.',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          );
-                        }
-                        if (!hasMore) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            child: Center(
-                              child: Text(
-                                'Você chegou ao fim dos posts carregados.',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                          );
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Center(
-                            child: TextButton.icon(
-                              onPressed: _loadMore,
-                              icon: const Icon(Icons.history),
-                              label: const Text('Carregar posts anteriores'),
-                            ),
-                          ),
-                        );
-                      }
-
-                      final post = posts[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: PostCard(
-                          key: ValueKey(post.id),
-                          post: post,
-                          onMuteAuthor: () =>
-                              _muteAuthor(context, post.authorPubKey),
-                          onReport: () => _reportPost(context, post),
+                          ],
                         ),
                       );
-                    },
-                  ),
-                );
-              },
-            ),
+                    }
+
+                    final hasMore = ref
+                        .read(manhuaFeedProvider.notifier)
+                        .hasMore;
+
+                    return RefreshIndicator(
+                      onRefresh: () =>
+                          ref.read(manhuaFeedProvider.notifier).refresh(),
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 24),
+                        itemCount: posts.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index == posts.length) {
+                            if (_loadingMore) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                            if (!hasMore) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    'Você chegou ao fim dos posts carregados.',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ),
+                              );
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Center(
+                                child: TextButton.icon(
+                                  onPressed: _loadMore,
+                                  icon: const Icon(Icons.history),
+                                  label: const Text('Carregar posts anteriores'),
+                                ),
+                              ),
+                            );
+                          }
+
+                          final post = posts[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: PostCard(
+                              key: ValueKey(post.id),
+                              post: post,
+                              onMuteAuthor: () =>
+                                  _muteAuthor(context, post.authorPubKey),
+                              onReport: () => _reportPost(context, post),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
         ),
+      ),
+    );
+  }
+}
+
+class _StoriesHighlightsBar extends StatelessWidget {
+  final List<WorkEntity> works;
+  final List<Color> ringColors;
+  final VoidCallback onCreatePost;
+
+  const _StoriesHighlightsBar({
+    required this.works,
+    required this.ringColors,
+    required this.onCreatePost,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 92,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        itemCount: works.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onCreatePost,
+              child: SizedBox(
+                width: 64,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: ringColors),
+                      ),
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: theme.colorScheme.surfaceContainerHigh,
+                        child: Icon(
+                          Icons.add,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Postar',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final work = works[index - 1];
+          return InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WorkDetailScreen(work: work),
+                ),
+              );
+            },
+            child: SizedBox(
+              width: 64,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: ringColors,
+                      ),
+                    ),
+                    child: CircleAvatar(
+                      radius: 24,
+                      backgroundColor: theme.colorScheme.surfaceContainerHigh,
+                      foregroundImage: work.coverUrl.isNotEmpty
+                          ? NetworkImage(work.coverUrl)
+                          : null,
+                      child: Icon(
+                        Icons.auto_stories_outlined,
+                        size: 20,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    work.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

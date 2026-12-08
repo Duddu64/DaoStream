@@ -1,0 +1,605 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/observability/relay_telemetry.dart';
+import '../../core/providers/network.dart';
+import '../../data/services/nip07_web_signer.dart';
+import '../../data/services/nip55_android_signer.dart';
+import '../../domain/entities/relay_status.dart';
+import '../controllers/auth_controller.dart';
+import '../controllers/preferences_controller.dart';
+import '../controllers/theme_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/edit_profile_sheet.dart';
+import '../widgets/relay_manager_sheet.dart';
+import 'theme_factory_screen.dart';
+
+/// Central de Configurações técnicas do DaoStream:
+/// identidade/chaves NOSTR (local, nsec, NIP-46 Bunker, NIP-55 Amber, NIP-07),
+/// Theme Factory, filtro NSFW, relays NIP-65 & telemetria, e motor SQLite FTS5.
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _nsecController = TextEditingController();
+  final _bunkerController = TextEditingController();
+  int _cacheSizeBytes = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshCacheSize();
+  }
+
+  @override
+  void dispose() {
+    _nsecController.dispose();
+    _bunkerController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshCacheSize() async {
+    final bytes = await ref
+        .read(persistentLocalEventStoreProvider)
+        .persistedSizeBytes();
+    if (mounted) setState(() => _cacheSizeBytes = bytes);
+  }
+
+  Future<void> _flushCache() async {
+    await ref.read(persistentLocalEventStoreProvider).flushNow();
+    await _refreshCacheSize();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Snapshot do cache salvo com sucesso.')),
+    );
+  }
+
+  Future<void> _clearCache() async {
+    await ref.read(persistentLocalEventStoreProvider).clearAll();
+    PaintingBinding.instance.imageCache.clear();
+    await _refreshCacheSize();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Cache local e cache de imagens limpos.')),
+    );
+  }
+
+  Future<void> _importNsec() async {
+    final raw = _nsecController.text.trim();
+    if (raw.isEmpty) return;
+
+    await ref.read(authControllerProvider.notifier).importAccount(raw);
+    _nsecController.clear();
+
+    final state = ref.read(authControllerProvider);
+    if (!mounted) return;
+    if (state.hasError) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao importar chave: ${state.error}')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Identidade NOSTR importada com sucesso.')),
+      );
+    }
+  }
+
+  Future<void> _connectBunker() async {
+    final uri = _bunkerController.text.trim();
+    if (uri.isEmpty) return;
+
+    await ref.read(authControllerProvider.notifier).connectWithBunker(uri);
+    _bunkerController.clear();
+
+    final state = ref.read(authControllerProvider);
+    if (!mounted) return;
+    if (state.hasError) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro no Bunker NIP-46: ${state.error}')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Conectado via Bunker NIP-46!')),
+      );
+    }
+  }
+
+  Future<void> _showBackupNsecDialog() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Backup da chave privada (nsec)'),
+        content: const Text(
+          'Nunca compartilhe sua chave nsec com terceiros. '
+          'Qualquer pessoa com acesso a ela tem controle total da sua conta NOSTR.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Entendi, exibir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final nsec = await ref
+          .read(authControllerProvider.notifier)
+          .exportNsecForBackup();
+      if (!mounted) return;
+      if (nsec == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma chave local encontrada.')),
+        );
+        return;
+      }
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sua chave nsec1'),
+          content: SelectableText(nsec),
+          actions: [
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: nsec));
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('nsec copiada para a área de transferência.'),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copiar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao exportar backup: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final authAsync = ref.watch(authControllerProvider);
+    final currentTheme = ref.watch(appThemeModeProvider);
+    final themeConfig = ref.watch(daoThemeConfigProvider);
+    final prefs = ref.watch(appPreferencesProvider);
+    final config = ref.watch(appConfigProvider);
+    final telemetry =
+        ref.watch(relayTelemetryStreamProvider).value ??
+        const RelayTelemetrySnapshot();
+
+    final cacheKb = (_cacheSizeBytes / 1024).toStringAsFixed(1);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Configurações')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: authAsync.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (err, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Erro de autenticação: $err'),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () =>
+                              ref.invalidate(authControllerProvider),
+                          child: const Text('Recarregar'),
+                        ),
+                      ],
+                    ),
+                    data: (session) {
+                      if (!session.isAuthenticated) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Identidade NOSTR',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Crie uma chave local segura ou importe seu nsec1 para publicar posts, reviews e sincronizar sua biblioteca.',
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: () => ref
+                                    .read(authControllerProvider.notifier)
+                                    .createAccount(),
+                                icon: const Icon(Icons.key_outlined),
+                                label: const Text('Criar nova identidade NOSTR'),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _nsecController,
+                              obscureText: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Importar chave privada (nsec1...)',
+                                hintText: 'nsec1...',
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                onPressed: _importNsec,
+                                child: const Text('Importar conta'),
+                              ),
+                            ),
+                            const Divider(height: 24),
+                            TextField(
+                              controller: _bunkerController,
+                              decoration: const InputDecoration(
+                                labelText: 'Conectar via Bunker (NIP-46)',
+                                hintText: 'bunker://<pubkey>?relay=wss://...',
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: _connectBunker,
+                                icon: const Icon(Icons.link, size: 16),
+                                label: const Text('Conectar Bunker remoto'),
+                              ),
+                            ),
+                            if (isNip07ExtensionAvailable()) ...[
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.tonalIcon(
+                                  onPressed: () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .connectWithNip07(),
+                                  icon: const Icon(Icons.extension_outlined),
+                                  label: const Text('Entrar com extensão NIP-07'),
+                                ),
+                              ),
+                            ],
+                            FutureBuilder<bool>(
+                              future: Nip55AndroidSigner.isAvailable(),
+                              builder: (context, snap) {
+                                if (snap.data != true) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: () => ref
+                                          .read(authControllerProvider.notifier)
+                                          .connectWithNip55Amber(),
+                                      icon: const Icon(Icons.security_outlined),
+                                      label: const Text(
+                                        'Entrar com Amber (NIP-55 Android)',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        );
+                      }
+
+                      final npub = session.npub ?? session.pubKeyHex!;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.verified_user_outlined),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Conta conectada',
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SelectableText(
+                            npub,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.tonalIcon(
+                                onPressed: () {
+                                  final existing = ref
+                                      .read(localEventStoreProvider)
+                                      .getProfile(session.pubKeyHex!);
+                                  showModalBottomSheet<bool>(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    showDragHandle: true,
+                                    builder: (_) => EditProfileSheet(
+                                      initialProfile: existing,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.edit_outlined, size: 16),
+                                label: const Text('Editar perfil'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(ClipboardData(text: npub));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('npub copiada!'),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.copy, size: 16),
+                                label: const Text('Copiar npub'),
+                              ),
+                              if (session.source == SignerSource.localVault)
+                                OutlinedButton.icon(
+                                  onPressed: _showBackupNsecDialog,
+                                  icon: const Icon(
+                                    Icons.shield_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Backup nsec'),
+                                ),
+                              TextButton.icon(
+                                onPressed: () => ref
+                                    .read(authControllerProvider.notifier)
+                                    .logout(),
+                                icon: const Icon(Icons.logout, size: 16),
+                                label: const Text('Sair'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Tema e Aparência',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const ThemeFactoryScreen(),
+                                ),
+                              );
+                            },
+                            icon: Icon(
+                              themeConfig.icons.themeFactory,
+                              size: 16,
+                            ),
+                            label: const Text('Theme Factory'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: AppThemeMode.values.map((mode) {
+                          return ChoiceChip(
+                            label: Text(mode.label),
+                            selected: currentTheme == mode,
+                            onSelected: (_) => ref
+                                .read(appThemeModeProvider.notifier)
+                                .setThemeMode(mode),
+                          );
+                        }).toList(),
+                      ),
+                      const Divider(height: 20),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Exibir obras sensíveis / NSFW no catálogo',
+                        ),
+                        subtitle: const Text(
+                          'Preferência salva localmente entre sessões.',
+                        ),
+                        value: prefs.includeNsfw,
+                        onChanged: (v) => ref
+                            .read(appPreferencesProvider.notifier)
+                            .setIncludeNsfw(v),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Saúde de Relays & Observabilidade',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          Chip(
+                            label: Text(config.environment.name.toUpperCase()),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          Chip(
+                            label: Text(
+                              'Subs ativas: ${telemetry.activeSubscriptions}',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Chip(
+                            label: Text(
+                              'Aceitos: ${telemetry.totalEventsAccepted}',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Chip(
+                            label: Text(
+                              'Rejeitados: ${telemetry.totalEventsRejected}',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      for (final relayUrl in config.bootstrapRelays)
+                        _RelayStatusTile(
+                          url: relayUrl,
+                          metrics: telemetry.relays[relayUrl],
+                        ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          showModalBottomSheet<bool>(
+                            context: context,
+                            isScrollControlled: true,
+                            showDragHandle: true,
+                            builder: (_) => const RelayManagerSheet(),
+                          );
+                        },
+                        icon: const Icon(Icons.hub_outlined, size: 16),
+                        label: const Text('Gerenciar meus relays (NIP-65)'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Cache Local & Desempenho',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Motor: ${ref.watch(persistentLocalEventStoreProvider).storageEngineLabel} • Em disco: $cacheKb KB • ImageCache: ${config.maxImageCacheBytes ~/ (1024 * 1024)} MB • Máx. largura: ${config.maxDecodedImageWidthPx}px',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _flushCache,
+                            icon: const Icon(Icons.save_outlined, size: 16),
+                            label: const Text('Salvar snapshot'),
+                          ),
+                          TextButton.icon(
+                            onPressed: _clearCache,
+                            icon: const Icon(Icons.delete_outline, size: 16),
+                            label: const Text('Limpar cache'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RelayStatusTile extends StatelessWidget {
+  final String url;
+  final RelayMetrics? metrics;
+
+  const _RelayStatusTile({required this.url, this.metrics});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = metrics?.status ?? RelayStatus.disconnected;
+    final (IconData icon, Color color) = switch (status) {
+      RelayStatus.connected => (Icons.check_circle, Colors.green),
+      RelayStatus.connecting => (Icons.sync, Colors.amber),
+      RelayStatus.error => (Icons.error_outline, Colors.redAccent),
+      RelayStatus.disconnected => (Icons.cloud_off, Colors.grey),
+    };
+
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, size: 18, color: color),
+      title: Text(url, overflow: TextOverflow.ellipsis),
+      trailing: Text(
+        status.name,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+}

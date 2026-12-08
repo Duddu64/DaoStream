@@ -45,3 +45,9 @@
 ## Backlog Futuro (Pausado para depois)
 - [ ] Bot Curador CLI (`fetch` AniList/MangaDex, tradução com glossário, staging/edição e publicação curada)
 - [x] Adaptador SQLite3 FTS5 implementando `ILocalEventStore` / `IManagedLocalEventStore` para grandes catálogos (com migração automática do cache JSON legado e fallback Web)
+
+## Theme Factory & Wireframe Editorial (estilo Instagram)
+- [x] Motor **Theme Factory** (`DaoThemeConfig`, presets incluindo **Phantom Spirit** com arte otimizada `assets/wallpapers/phantom_gengar.jpg`, seletor independente de cor Primária & Secundária + `#HEX`, 4 pacotes de ícones vetoriais nativos sem peso extra no APK e export/import JSON)
+- [x] Camada raiz de plano de fundo otimizada (`ThemeWallpaperBackdrop` em único `RepaintBoundary` + `ResizeImage` `cacheWidth`, suporte a gradientes leves, galeria local e URL `https://`, controles de escurecimento e transparência de cards, preservando fundo sólido no `ReaderScreen`)
+- [x] Wireframe estilo Instagram: barra de 5 destinos (`Feed`, `Explorar`, `Criar +` modal central, `Biblioteca`, `Perfil`), faixa horizontal de Stories no `FeedScreen`, grade densa de 3 colunas no `CatalogScreen` e `ProfileScreen` editorial com configurações técnicas movidas para `SettingsScreen`
+- [x] Cobertura de testes unitários e de widgets (`theme_factory_and_wireframe_test.dart`, 83/83 passando + `flutter analyze` limpo)

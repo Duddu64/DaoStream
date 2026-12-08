@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../presentation/theme/theme_factory.dart';
 import 'cache_persistence.dart';
 
 /// Preferências locais do usuário persistidas entre sessões do app.
@@ -10,6 +11,7 @@ class AppPreferencesData {
   final double readerNightDimOpacity;
   final String? preferredReaderMode; // null = automático pela obra
   final String readerTapZoneMode; // 'standard' | 'inverted' | 'disabled'
+  final DaoThemeConfig themeConfig;
 
   const AppPreferencesData({
     this.themeModeName = 'dark',
@@ -18,6 +20,7 @@ class AppPreferencesData {
     this.readerNightDimOpacity = 0.0,
     this.preferredReaderMode,
     this.readerTapZoneMode = 'standard',
+    this.themeConfig = const DaoThemeConfig(),
   });
 
   AppPreferencesData copyWith({
@@ -28,9 +31,11 @@ class AppPreferencesData {
     String? preferredReaderMode,
     bool clearPreferredReaderMode = false,
     String? readerTapZoneMode,
+    DaoThemeConfig? themeConfig,
   }) {
+    final nextThemeConfig = themeConfig ?? this.themeConfig;
     return AppPreferencesData(
-      themeModeName: themeModeName ?? this.themeModeName,
+      themeModeName: themeModeName ?? nextThemeConfig.mode.name,
       includeNsfw: includeNsfw ?? this.includeNsfw,
       readerAmoledBackground:
           readerAmoledBackground ?? this.readerAmoledBackground,
@@ -40,17 +45,19 @@ class AppPreferencesData {
           ? null
           : (preferredReaderMode ?? this.preferredReaderMode),
       readerTapZoneMode: readerTapZoneMode ?? this.readerTapZoneMode,
+      themeConfig: nextThemeConfig,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'v': 1,
+    'v': 2,
     'themeModeName': themeModeName,
     'includeNsfw': includeNsfw,
     'readerAmoledBackground': readerAmoledBackground,
     'readerNightDimOpacity': readerNightDimOpacity,
     'preferredReaderMode': ?preferredReaderMode,
     'readerTapZoneMode': readerTapZoneMode,
+    'themeConfig': themeConfig.toJson(),
   };
 
   static AppPreferencesData fromJson(Map<String, dynamic> json) {
@@ -58,11 +65,16 @@ class AppPreferencesData {
     final dim = dimRaw is num ? dimRaw.toDouble().clamp(0.0, 0.6) : 0.0;
     final readerMode = json['preferredReaderMode'];
     final tapZoneMode = json['readerTapZoneMode'];
+    final modeName = json['themeModeName'] is String
+        ? json['themeModeName'] as String
+        : 'dark';
+    final rawTheme = json['themeConfig'];
+    final parsedTheme = rawTheme is Map<String, dynamic>
+        ? DaoThemeConfig.fromJson(rawTheme, fallbackThemeModeName: modeName)
+        : DaoThemeConfig.fromJson(const {}, fallbackThemeModeName: modeName);
 
     return AppPreferencesData(
-      themeModeName: json['themeModeName'] is String
-          ? json['themeModeName'] as String
-          : 'dark',
+      themeModeName: parsedTheme.mode.name,
       includeNsfw: json['includeNsfw'] == true,
       readerAmoledBackground: json['readerAmoledBackground'] != false,
       readerNightDimOpacity: dim,
@@ -72,6 +84,7 @@ class AppPreferencesData {
       readerTapZoneMode: tapZoneMode is String && tapZoneMode.isNotEmpty
           ? tapZoneMode
           : 'standard',
+      themeConfig: parsedTheme,
     );
   }
 
@@ -84,7 +97,8 @@ class AppPreferencesData {
           readerAmoledBackground == other.readerAmoledBackground &&
           readerNightDimOpacity == other.readerNightDimOpacity &&
           preferredReaderMode == other.preferredReaderMode &&
-          readerTapZoneMode == other.readerTapZoneMode;
+          readerTapZoneMode == other.readerTapZoneMode &&
+          themeConfig == other.themeConfig;
 
   @override
   int get hashCode => Object.hash(
@@ -94,6 +108,7 @@ class AppPreferencesData {
     readerNightDimOpacity,
     preferredReaderMode,
     readerTapZoneMode,
+    themeConfig,
   );
 }
 

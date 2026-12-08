@@ -29,3 +29,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/daostream_logo.png
+    - assets/wallpapers/phantom_gengar.jpg

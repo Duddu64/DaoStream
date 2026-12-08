@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/datasources/app_preferences_store.dart';
 import '../../data/datasources/cache_persistence.dart';
 import '../theme/app_theme.dart';
+import '../theme/theme_factory.dart';
 
 final appPreferencesPersistenceProvider = Provider<ICachePersistence>(
   (ref) => createDefaultCachePersistence(fileName: 'daostream_prefs_v1.json'),
@@ -36,8 +37,19 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
     return AppThemeMode.dark;
   }
 
-  Future<void> setThemeMode(AppThemeMode mode) =>
-      _update(state.copyWith(themeModeName: mode.name));
+  Future<void> setThemeMode(AppThemeMode mode) => _update(
+    state.copyWith(
+      themeModeName: mode.name,
+      themeConfig: state.themeConfig.copyWith(mode: mode),
+    ),
+  );
+
+  Future<void> setThemeConfig(DaoThemeConfig config) => _update(
+    state.copyWith(
+      themeModeName: config.mode.name,
+      themeConfig: config,
+    ),
+  );
 
   Future<void> setIncludeNsfw(bool value) =>
       _update(state.copyWith(includeNsfw: value));

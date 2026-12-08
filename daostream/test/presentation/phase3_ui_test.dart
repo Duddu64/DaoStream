@@ -353,7 +353,12 @@ void main() {
 
     await tester.tap(find.text('Perfil'));
     await tester.pumpAndSettle();
-    expect(find.text('Perfil & Configurações'), findsOneWidget);
+    expect(find.text('Conecte sua identidade NOSTR'), findsOneWidget);
+    expect(find.byTooltip('Configurações'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Configurações'));
+    await tester.pumpAndSettle();
+    expect(find.text('Configurações'), findsOneWidget);
     expect(find.text('AMOLED (Leitura noturna)'), findsOneWidget);
   });
 

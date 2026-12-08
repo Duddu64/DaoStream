@@ -2,559 +2,726 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/observability/relay_telemetry.dart';
-import '../../core/providers/network.dart';
-import '../../data/services/nip07_web_signer.dart';
-import '../../data/services/nip55_android_signer.dart';
-import '../../domain/entities/relay_status.dart';
+import '../../core/nostr/nostr_parsers.dart';
+import '../../domain/entities/user_profile.dart';
+import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
-import '../controllers/preferences_controller.dart';
+import '../controllers/follow_controller.dart';
+import '../controllers/library_controller.dart';
+import '../controllers/profile_controller.dart';
 import '../controllers/theme_controller.dart';
-import '../theme/app_theme.dart';
+import '../controllers/user_profile_controller.dart';
 import '../widgets/edit_profile_sheet.dart';
-import '../widgets/relay_manager_sheet.dart';
+import '../widgets/post_card.dart';
+import '../widgets/work_card.dart';
+import 'settings_screen.dart';
+import 'theme_factory_screen.dart';
+import 'work_detail_screen.dart';
 
-class ProfileScreen extends ConsumerStatefulWidget {
+/// Tela de Perfil no formato editorial / Instagram:
+/// avatar com anel gradiente, contadores (Obras / Seguindo / Biblioteca),
+/// bio, ações rápidas (Editar perfil / Theme Factory) e abas de grade.
+///
+/// Configurações técnicas (chaves NOSTR, Bunker, Amber, Relays, NSFW, SQLite)
+/// ficam centralizadas na [SettingsScreen] acessível pela engrenagem no topo.
+class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
-  @override
-  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  final _nsecController = TextEditingController();
-  final _bunkerController = TextEditingController();
-  int _cacheSizeBytes = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshCacheSize();
-  }
-
-  @override
-  void dispose() {
-    _nsecController.dispose();
-    _bunkerController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _refreshCacheSize() async {
-    final bytes = await ref
-        .read(persistentLocalEventStoreProvider)
-        .persistedSizeBytes();
-    if (mounted) setState(() => _cacheSizeBytes = bytes);
-  }
-
-  Future<void> _flushCache() async {
-    await ref.read(persistentLocalEventStoreProvider).flushNow();
-    await _refreshCacheSize();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Snapshot do cache salvo com sucesso.')),
+  void _openSettings(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
     );
   }
 
-  Future<void> _clearCache() async {
-    await ref.read(persistentLocalEventStoreProvider).clearAll();
-    PaintingBinding.instance.imageCache.clear();
-    await _refreshCacheSize();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Cache local e cache de imagens limpos.')),
+  void _openThemeFactory(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ThemeFactoryScreen()),
     );
   }
 
-  Future<void> _importNsec() async {
-    final raw = _nsecController.text.trim();
-    if (raw.isEmpty) return;
-
-    await ref.read(authControllerProvider.notifier).importAccount(raw);
-    _nsecController.clear();
-
-    final state = ref.read(authControllerProvider);
-    if (!mounted) return;
-    if (state.hasError) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao importar chave: ${state.error}')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Identidade NOSTR importada com sucesso.')),
-      );
-    }
-  }
-
-  Future<void> _connectBunker() async {
-    final uri = _bunkerController.text.trim();
-    if (uri.isEmpty) return;
-
-    await ref.read(authControllerProvider.notifier).connectWithBunker(uri);
-    _bunkerController.clear();
-
-    final state = ref.read(authControllerProvider);
-    if (!mounted) return;
-    if (state.hasError) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro no Bunker NIP-46: ${state.error}')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Conectado via Bunker NIP-46!')),
-      );
-    }
-  }
-
-  Future<void> _showBackupNsecDialog() async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _openEditProfile(
+    BuildContext context,
+    UserProfileEntity? initialProfile,
+  ) async {
+    await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backup da chave privada (nsec)'),
-        content: const Text(
-          'Nunca compartilhe sua chave nsec com terceiros. '
-          'Qualquer pessoa com acesso a ela tem controle total da sua conta NOSTR.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Entendi, exibir'),
-          ),
-        ],
-      ),
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => EditProfileSheet(initialProfile: initialProfile),
     );
+  }
 
-    if (confirmed != true || !mounted) return;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authAsync = ref.watch(authControllerProvider);
+    final icons = ref.watch(daoIconsProvider);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
-    try {
-      final nsec = await ref
-          .read(authControllerProvider.notifier)
-          .exportNsecForBackup();
-      if (!mounted) return;
-      if (nsec == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nenhuma chave local encontrada.')),
-        );
-        return;
-      }
-
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Sua chave nsec1'),
-          content: SelectableText(nsec),
+    return authAsync.when(
+      loading: () => Scaffold(
+        appBar: AppBar(
+          title: const Text('Perfil'),
           actions: [
-            TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: nsec));
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('nsec copiada para a área de transferência.'),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.copy),
-              label: const Text('Copiar'),
+            IconButton(
+              tooltip: 'Theme Factory',
+              icon: Icon(icons.themeFactory),
+              onPressed: () => _openThemeFactory(context),
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Fechar'),
+            IconButton(
+              tooltip: 'Configurações',
+              icon: Icon(icons.settings),
+              onPressed: () => _openSettings(context),
             ),
           ],
         ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao exportar backup: $e')),
-      );
-    }
+        body: const Center(child: CircularProgressIndicator()),
+      ),
+      error: (err, _) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Perfil'),
+          actions: [
+            IconButton(
+              tooltip: 'Theme Factory',
+              icon: Icon(icons.themeFactory),
+              onPressed: () => _openThemeFactory(context),
+            ),
+            IconButton(
+              tooltip: 'Configurações',
+              icon: Icon(icons.settings),
+              onPressed: () => _openSettings(context),
+            ),
+          ],
+        ),
+        body: Center(child: Text('Erro de autenticação: $err')),
+      ),
+      data: (session) {
+        if (!session.isAuthenticated || session.pubKeyHex == null) {
+          return _SignedOutProfileView(
+            onCreateAccount: () async {
+              await ref.read(authControllerProvider.notifier).createAccount();
+            },
+            onOpenSettings: () => _openSettings(context),
+            onOpenThemeFactory: () => _openThemeFactory(context),
+          );
+        }
+
+        final pubKeyHex = session.pubKeyHex!.toLowerCase();
+        final profile = ref.watch(profileByPubKeyProvider(pubKeyHex)).value;
+        final followState = ref.watch(followControllerProvider);
+        final libraryState = ref.watch(libraryControllerProvider);
+        final worksAsync = ref.watch(userWorksProvider(pubKeyHex));
+        final works = worksAsync.value ?? const <WorkEntity>[];
+
+        final uniqueSavedWorks = _collectUniqueSavedWorks(libraryState);
+
+        final npub = session.npub ?? Nip19Helper.tryEncodeNpub(pubKeyHex) ?? pubKeyHex;
+        final shortNpub = Nip19Helper.formatShortPubKey(pubKeyHex);
+        final displayName =
+            profile?.preferredName.isNotEmpty == true &&
+                profile!.preferredName.toLowerCase() != pubKeyHex
+            ? profile.preferredName
+            : shortNpub;
+
+        return DefaultTabController(
+          length: 3,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      displayName,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (profile?.nip05Verified == true) ...[
+                    const SizedBox(width: 5),
+                    Icon(Icons.verified, size: 17, color: cs.primary),
+                  ],
+                ],
+              ),
+              actions: [
+                IconButton(
+                  tooltip: 'Theme Factory',
+                  icon: Icon(icons.themeFactory),
+                  onPressed: () => _openThemeFactory(context),
+                ),
+                IconButton(
+                  tooltip: 'Configurações',
+                  icon: Icon(icons.settings),
+                  onPressed: () => _openSettings(context),
+                ),
+              ],
+            ),
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            _GradientAvatarRing(
+                              radius: 38,
+                              primary: cs.primary,
+                              secondary: cs.secondary,
+                              imageUrl: profile?.pictureUrl,
+                              fallbackLetter: displayName.isNotEmpty
+                                  ? displayName.characters.first.toUpperCase()
+                                  : 'D',
+                            ),
+                            const SizedBox(width: 18),
+                            Expanded(
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                children: [
+                                  _StatCounter(
+                                    count: works.length,
+                                    label: 'Obras',
+                                  ),
+                                  _StatCounter(
+                                    count: followState.followedPubKeys.length,
+                                    label: 'Seguindo',
+                                  ),
+                                  _StatCounter(
+                                    count: uniqueSavedWorks.length,
+                                    label: 'Biblioteca',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          displayName,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (profile?.nip05 != null &&
+                            profile!.nip05!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            profile.nip05!.trim(),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.secondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        if (profile?.about != null &&
+                            profile!.about!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            profile.about!.trim(),
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: npub));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('npub copiado!')),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest.withValues(
+                                alpha: 0.65,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.key_outlined,
+                                  size: 13,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  shortNpub,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.copy,
+                                  size: 12,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.tonal(
+                                onPressed: () =>
+                                    _openEditProfile(context, profile),
+                                child: const Text('Editar perfil'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _openThemeFactory(context),
+                                icon: Icon(icons.themeFactory, size: 17),
+                                label: const Text('Theme Factory'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _TabBarSliverDelegate(
+                    TabBar(
+                      indicatorColor: cs.primary,
+                      labelColor: cs.primary,
+                      unselectedLabelColor: cs.onSurfaceVariant,
+                      tabs: [
+                        const Tab(
+                          icon: Icon(Icons.grid_on_rounded),
+                          text: 'Obras',
+                        ),
+                        const Tab(
+                          icon: Icon(Icons.dynamic_feed_outlined),
+                          text: 'Posts',
+                        ),
+                        Tab(
+                          icon: Icon(icons.library),
+                          text: 'Salvos',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              body: TabBarView(
+                children: [
+                  _WorksGridTab(
+                    works: works,
+                    emptyIcon: Icons.auto_stories_outlined,
+                    emptyTitle: 'Nenhuma obra publicada ainda',
+                    emptySubtitle:
+                        'Toque no botão + na barra inferior para publicar seu mangá ou manhwa.',
+                  ),
+                  _UserPostsTab(pubKeyHex: pubKeyHex),
+                  _WorksGridTab(
+                    works: uniqueSavedWorks,
+                    emptyIcon: icons.library,
+                    emptyTitle: 'Nenhuma obra salva',
+                    emptySubtitle:
+                        'Adicione títulos do catálogo à sua biblioteca para vê-los aqui.',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final authAsync = ref.watch(authControllerProvider);
-    final currentTheme = ref.watch(appThemeModeProvider);
-    final prefs = ref.watch(appPreferencesProvider);
-    final config = ref.watch(appConfigProvider);
-    final telemetry =
-        ref.watch(relayTelemetryStreamProvider).value ??
-        const RelayTelemetrySnapshot();
+  List<WorkEntity> _collectUniqueSavedWorks(LibraryState libraryState) {
+    final byCoord = <String, WorkEntity>{};
+    for (final list in libraryState.worksByCategory.values) {
+      for (final w in list) {
+        byCoord[w.coordinate.toTagValue()] = w;
+      }
+    }
+    return byCoord.values.toList(growable: false);
+  }
+}
 
-    final cacheKb = (_cacheSizeBytes / 1024).toStringAsFixed(1);
+class _SignedOutProfileView extends ConsumerWidget {
+  final Future<void> Function() onCreateAccount;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenThemeFactory;
+
+  const _SignedOutProfileView({
+    required this.onCreateAccount,
+    required this.onOpenSettings,
+    required this.onOpenThemeFactory,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final icons = ref.watch(daoIconsProvider);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final libraryState = ref.watch(libraryControllerProvider);
+    final savedCount = libraryState.worksByCategory.values
+        .expand((l) => l)
+        .map((w) => w.coordinate.toTagValue())
+        .toSet()
+        .length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Perfil & Configurações')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: authAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (err, _) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(
+        title: const Text('Perfil'),
+        actions: [
+          IconButton(
+            tooltip: 'Theme Factory',
+            icon: Icon(icons.themeFactory),
+            onPressed: onOpenThemeFactory,
+          ),
+          IconButton(
+            tooltip: 'Configurações',
+            icon: Icon(icons.settings),
+            onPressed: onOpenSettings,
+          ),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Erro de autenticação: $err'),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => ref.invalidate(authControllerProvider),
-                      child: const Text('Recarregar'),
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [cs.primary, cs.secondary],
+                        ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 38,
+                        backgroundColor: cs.surface,
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/branding/daostream_logo.png',
+                            width: 68,
+                            height: 68,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Icon(
+                              icons.profile,
+                              size: 36,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Conecte sua identidade NOSTR',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Crie um perfil descentralizado para publicar obras, comentar, seguir criadores e sincronizar sua biblioteca ($savedCount salvas localmente).',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: onCreateAccount,
+                        icon: const Icon(Icons.key_rounded),
+                        label: const Text('Criar nova identidade NOSTR'),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: onOpenSettings,
+                        icon: Icon(icons.settings),
+                        label: const Text('Entrar com nsec / Bunker / Amber'),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: onOpenThemeFactory,
+                        icon: Icon(icons.themeFactory),
+                        label: const Text('Explorar Theme Factory'),
+                      ),
                     ),
                   ],
                 ),
-                data: (session) {
-                  if (!session.isAuthenticated) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Identidade NOSTR',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Crie uma chave local segura ou importe seu nsec1 para publicar posts, reviews e sincronizar sua biblioteca.',
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: () => ref
-                                .read(authControllerProvider.notifier)
-                                .createAccount(),
-                            icon: const Icon(Icons.key_outlined),
-                            label: const Text('Criar nova identidade NOSTR'),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _nsecController,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Importar chave privada (nsec1...)',
-                            hintText: 'nsec1...',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton(
-                            onPressed: _importNsec,
-                            child: const Text('Importar conta'),
-                          ),
-                        ),
-                        const Divider(height: 24),
-                        TextField(
-                          controller: _bunkerController,
-                          decoration: const InputDecoration(
-                            labelText: 'Conectar via Bunker (NIP-46)',
-                            hintText: 'bunker://<pubkey>?relay=wss://...',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _connectBunker,
-                            icon: const Icon(Icons.link, size: 16),
-                            label: const Text('Conectar Bunker remoto'),
-                          ),
-                        ),
-                        if (isNip07ExtensionAvailable()) ...[
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.tonalIcon(
-                              onPressed: () => ref
-                                  .read(authControllerProvider.notifier)
-                                  .connectWithNip07(),
-                              icon: const Icon(Icons.extension_outlined),
-                              label: const Text('Entrar com extensão NIP-07'),
-                            ),
-                          ),
-                        ],
-                        FutureBuilder<bool>(
-                          future: Nip55AndroidSigner.isAvailable(),
-                          builder: (context, snap) {
-                            if (snap.data != true) return const SizedBox.shrink();
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () => ref
-                                      .read(authControllerProvider.notifier)
-                                      .connectWithNip55Amber(),
-                                  icon: const Icon(Icons.security_outlined),
-                                  label: const Text(
-                                    'Entrar com Amber (NIP-55 Android)',
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    );
-                  }
-
-                  final npub = session.npub ?? session.pubKeyHex!;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.verified_user_outlined),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Conta conectada',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        npub,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: () {
-                              final existing = ref
-                                  .read(localEventStoreProvider)
-                                  .getProfile(session.pubKeyHex!);
-                              showModalBottomSheet<bool>(
-                                context: context,
-                                isScrollControlled: true,
-                                showDragHandle: true,
-                                builder: (_) => EditProfileSheet(
-                                  initialProfile: existing,
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.edit_outlined, size: 16),
-                            label: const Text('Editar perfil'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: npub));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('npub copiada!')),
-                              );
-                            },
-                            icon: const Icon(Icons.copy, size: 16),
-                            label: const Text('Copiar npub'),
-                          ),
-                          if (session.source == SignerSource.localVault)
-                            OutlinedButton.icon(
-                              onPressed: _showBackupNsecDialog,
-                              icon: const Icon(Icons.shield_outlined, size: 16),
-                              label: const Text('Backup nsec'),
-                            ),
-                          TextButton.icon(
-                            onPressed: () => ref
-                                .read(authControllerProvider.notifier)
-                                .logout(),
-                            icon: const Icon(Icons.logout, size: 16),
-                            label: const Text('Sair'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tema e Aparência',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: AppThemeMode.values.map((mode) {
-                      return ChoiceChip(
-                        label: Text(mode.label),
-                        selected: currentTheme == mode,
-                        onSelected: (_) => ref
-                            .read(appThemeModeProvider.notifier)
-                            .setThemeMode(mode),
-                      );
-                    }).toList(),
-                  ),
-                  const Divider(height: 20),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Exibir obras sensíveis / NSFW no catálogo'),
-                    subtitle: const Text(
-                      'Preferência salva localmente entre sessões.',
-                    ),
-                    value: prefs.includeNsfw,
-                    onChanged: (v) => ref
-                        .read(appPreferencesProvider.notifier)
-                        .setIncludeNsfw(v),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Saúde de Relays & Observabilidade',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      Chip(
-                        label: Text(config.environment.name.toUpperCase()),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      Chip(
-                        label: Text('Subs ativas: ${telemetry.activeSubscriptions}'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      Chip(
-                        label: Text('Aceitos: ${telemetry.totalEventsAccepted}'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      Chip(
-                        label: Text('Rejeitados: ${telemetry.totalEventsRejected}'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  for (final relayUrl in config.bootstrapRelays)
-                    _RelayStatusTile(
-                      url: relayUrl,
-                      metrics: telemetry.relays[relayUrl],
-                    ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      showModalBottomSheet<bool>(
-                        context: context,
-                        isScrollControlled: true,
-                        showDragHandle: true,
-                        builder: (_) => const RelayManagerSheet(),
-                      );
-                    },
-                    icon: const Icon(Icons.hub_outlined, size: 16),
-                    label: const Text('Gerenciar meus relays (NIP-65)'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Cache Local & Desempenho',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Motor: ${ref.watch(persistentLocalEventStoreProvider).storageEngineLabel} • Em disco: $cacheKb KB • ImageCache: ${config.maxImageCacheBytes ~/ (1024 * 1024)} MB • Máx. largura: ${config.maxDecodedImageWidthPx}px',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _flushCache,
-                        icon: const Icon(Icons.save_outlined, size: 16),
-                        label: const Text('Salvar snapshot'),
-                      ),
-                      TextButton.icon(
-                        onPressed: _clearCache,
-                        icon: const Icon(Icons.delete_outline, size: 16),
-                        label: const Text('Limpar cache'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _RelayStatusTile extends StatelessWidget {
-  final String url;
-  final RelayMetrics? metrics;
+class _GradientAvatarRing extends StatelessWidget {
+  final double radius;
+  final Color primary;
+  final Color secondary;
+  final String? imageUrl;
+  final String fallbackLetter;
 
-  const _RelayStatusTile({required this.url, this.metrics});
+  const _GradientAvatarRing({
+    required this.radius,
+    required this.primary,
+    required this.secondary,
+    required this.imageUrl,
+    required this.fallbackLetter,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final status = metrics?.status ?? RelayStatus.disconnected;
-    final (IconData icon, Color color) = switch (status) {
-      RelayStatus.connected => (Icons.check_circle, Colors.green),
-      RelayStatus.connecting => (Icons.sync, Colors.amber),
-      RelayStatus.error => (Icons.error_outline, Colors.redAccent),
-      RelayStatus.disconnected => (Icons.cloud_off, Colors.grey),
-    };
-
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, size: 18, color: color),
-      title: Text(url, overflow: TextOverflow.ellipsis),
-      trailing: Text(
-        status.name,
-        style: Theme.of(context).textTheme.bodySmall,
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(2.8),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [primary, secondary],
+        ),
+      ),
+      child: CircleAvatar(
+        radius: radius,
+        backgroundColor: theme.colorScheme.surface,
+        child: CircleAvatar(
+          radius: radius - 2,
+          backgroundColor: theme.colorScheme.primaryContainer,
+          foregroundImage:
+              imageUrl != null && imageUrl!.isNotEmpty
+              ? NetworkImage(imageUrl!)
+              : null,
+          child: Text(
+            fallbackLetter,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
       ),
     );
   }
+}
+
+class _StatCounter extends StatelessWidget {
+  final int count;
+  final String label;
+
+  const _StatCounter({required this.count, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$count',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WorksGridTab extends StatelessWidget {
+  final List<WorkEntity> works;
+  final IconData emptyIcon;
+  final String emptyTitle;
+  final String emptySubtitle;
+
+  const _WorksGridTab({
+    required this.works,
+    required this.emptyIcon,
+    required this.emptyTitle,
+    required this.emptySubtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (works.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(emptyIcon, size: 42, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(height: 10),
+              Text(
+                emptyTitle,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                emptySubtitle,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 900
+            ? 5
+            : constraints.maxWidth >= 600
+            ? 4
+            : 3;
+        return GridView.builder(
+          padding: const EdgeInsets.all(6),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
+            childAspectRatio: 0.68,
+          ),
+          itemCount: works.length,
+          itemBuilder: (context, index) {
+            final work = works[index];
+            return WorkCard(
+              work: work,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WorkDetailScreen(work: work),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _UserPostsTab extends ConsumerWidget {
+  final String pubKeyHex;
+
+  const _UserPostsTab({required this.pubKeyHex});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final postsAsync = ref.watch(userPostsProvider(pubKeyHex));
+    final theme = Theme.of(context);
+
+    return postsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (err, _) => Center(child: Text('Erro ao carregar posts: $err')),
+      data: (posts) {
+        if (posts.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.dynamic_feed_outlined,
+                    size: 42,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Nenhum post publicado ainda',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          itemCount: posts.length,
+          itemBuilder: (context, index) => PostCard(post: posts[index]),
+        );
+      },
+    );
+  }
+}
+
+class _TabBarSliverDelegate extends SliverPersistentHeaderDelegate {
+  final TabBar tabBar;
+
+  const _TabBarSliverDelegate(this.tabBar);
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surface.withValues(alpha: 0.92),
+      child: tabBar,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _TabBarSliverDelegate oldDelegate) =>
+      tabBar != oldDelegate.tabBar;
 }

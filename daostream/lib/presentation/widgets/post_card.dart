@@ -11,6 +11,7 @@ import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/interaction_controller.dart';
 import '../controllers/profile_controller.dart';
+import '../controllers/theme_controller.dart';
 import '../screens/post_thread_screen.dart';
 import '../screens/user_profile_screen.dart';
 import '../screens/work_detail_screen.dart';
@@ -241,6 +242,8 @@ class _PostCardState extends ConsumerState<PostCard> {
   Widget build(BuildContext context) {
     final post = widget.post;
     final theme = Theme.of(context);
+    final icons = ref.watch(daoIconsProvider);
+    final themeConfig = ref.watch(daoThemeConfigProvider);
     final profileAsync = ref.watch(profileByPubKeyProvider(post.authorPubKey));
     final profile = profileAsync.value;
     final authSession = ref.watch(authControllerProvider).value;
@@ -305,17 +308,29 @@ class _PostCardState extends ConsumerState<PostCard> {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         children: [
-                          CircleAvatar(
-                            radius: 16,
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            foregroundImage: profile?.pictureUrl != null
-                                ? NetworkImage(profile!.pictureUrl!)
-                                : null,
-                            child: Text(
-                              authorLabel.isNotEmpty
-                                  ? authorLabel.characters.first.toUpperCase()
-                                  : '?',
-                              style: theme.textTheme.labelMedium,
+                          Container(
+                            padding: const EdgeInsets.all(1.8),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: [
+                                  themeConfig.primaryColor,
+                                  themeConfig.secondaryColor,
+                                ],
+                              ),
+                            ),
+                            child: CircleAvatar(
+                              radius: 16,
+                              backgroundColor: theme.colorScheme.surface,
+                              foregroundImage: profile?.pictureUrl != null
+                                  ? NetworkImage(profile!.pictureUrl!)
+                                  : null,
+                              child: Text(
+                                authorLabel.isNotEmpty
+                                    ? authorLabel.characters.first.toUpperCase()
+                                    : '?',
+                                style: theme.textTheme.labelMedium,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -418,22 +433,22 @@ class _PostCardState extends ConsumerState<PostCard> {
             Row(
               children: [
                 _ActionCounterButton(
-                  tooltip: 'Responder / Thread (NIP-10)',
-                  icon: Icons.chat_bubble_outline,
-                  onPressed: _openThread,
-                ),
-                const SizedBox(width: 2),
-                _ActionCounterButton(
                   tooltip: 'Curtir (NIP-25)',
-                  icon: isLiked ? Icons.favorite : Icons.favorite_border,
+                  icon: isLiked ? icons.likeFilled : icons.like,
                   color: isLiked ? Colors.redAccent : null,
                   label: likesCount > 0 ? _formatCompactCount(likesCount) : null,
                   onPressed: () => _handleLike(isLiked),
                 ),
                 const SizedBox(width: 2),
                 _ActionCounterButton(
+                  tooltip: 'Responder / Thread (NIP-10)',
+                  icon: icons.comment,
+                  onPressed: _openThread,
+                ),
+                const SizedBox(width: 2),
+                _ActionCounterButton(
                   tooltip: 'Repostar (NIP-18)',
-                  icon: Icons.repeat,
+                  icon: icons.repost,
                   color: isReposted ? theme.colorScheme.primary : null,
                   label: repostsCount > 0
                       ? _formatCompactCount(repostsCount)
@@ -443,12 +458,14 @@ class _PostCardState extends ConsumerState<PostCard> {
                 const SizedBox(width: 2),
                 _ActionCounterButton(
                   tooltip: 'Enviar Zap (NIP-57)',
-                  icon: Icons.bolt,
+                  icon: icons.zap,
                   iconSize: 19,
                   color: (zapSats > 0 || profile?.lud16 != null)
-                      ? Colors.amber
+                      ? themeConfig.secondaryColor
                       : null,
-                  label: zapSats > 0 ? '${_formatCompactCount(zapSats)} sats' : null,
+                  label: zapSats > 0
+                      ? '${_formatCompactCount(zapSats)} sats'
+                      : null,
                   onPressed: () => _handleZap(profile, authorLabel),
                 ),
                 const Spacer(),
