@@ -70,3 +70,48 @@
 - [x] UI de atualização: checagem silenciosa na inicialização + `UpdateAvailableBanner` no `AppShell`, `UpdateDialog` com changelog/progresso/SHA-256 e cartão **Atualizações do App** em `SettingsScreen`
 - [x] Workflow GitHub Actions `.github/workflows/release_android.yml` para build automático de APK + `SHA256SUMS.txt` + GitHub Release ao subir qualquer tag `v*`
 - [x] Testes unitários e de widgets (`app_update_service_test.dart`, 92/92 passando + `flutter analyze` limpo)
+
+## Download Offline de Capítulos (Leitura sem Internet)
+- [x] Armazenamento local persistente (`offline_chapter_models.dart`, `offline_chapter_storage_io.dart`, canal nativo `getOfflineStorageDir` em `MainActivity.kt` usando `filesDir/daostream_offline` no Android com índice atômico `index_v1.json` e stub seguro para Web)
+- [x] Fila de downloads (`OfflineDownloadController`) com progresso por página, fallback de mirrors Blossom/MangaDex, cancelamento limpo, persistência atômica antes de concluir e suporte a `enqueueBatch` ("Baixar tudo")
+- [x] Leitura 100% offline-first no `ReaderScreen` (`MediaAsset.localFilePath` + `ResizeImage(FileImage(...))` sem chamadas de rede)
+- [x] Controles de download individual + "Baixar tudo" na `WorkDetailScreen`, tela dedicada `DownloadsScreen` agrupada por obra com gerenciamento de espaço e atalhos com badge na `LibraryScreen` e `SettingsScreen`
+- [x] Testes unitários e de widgets (`offline_downloads_test.dart`, 94/94 passando + `flutter analyze` limpo)
+
+## Loja Comunitária do Theme Factory via NOSTR (`kind: 35004`)
+- [x] Contrato `NostrKinds.daoStreamTheme = 35004` / `daostream.theme.v1` (`nostr_kinds.dart`, `community_theme.dart`, `community_theme_mapper.dart`) com sanitização estrita de URLs/paths remotos e tag NIP-31 `alt`
+- [x] Repositório e controlador (`ThemeStoreRepository` + `ThemeStoreController`) com stream ao vivo, publicação assinada, busca e filtros (`Curados`, `Com Wallpaper`, `Escuro`, `AMOLED`, `Claro`)
+- [x] Aba **Loja Comunidade** integrada na `ThemeFactoryScreen` (`community_theme_store_tab.dart`) com prévia visual, aplicação em 1 toque, curtida NIP-25, Zap NIP-57 ao criador, exclusão NIP-09 e upload automático de wallpaper da galeria para o **Blossom** ao publicar
+- [x] Testes unitários e de widgets (`community_theme_store_test.dart`, 96/96 passando + `flutter analyze` limpo)
+
+---
+
+## Roadmap Revisado (M0 → M4)
+
+### M0 — Fundação de Release & Assinatura Permanente
+- [x] Gerar keystore de release permanente (`android/app/upload-keystore.jks` + `android/key.properties`, ambos no `.gitignore`) e pacote de secrets para o GitHub Actions
+- [x] Endurecer `.github/workflows/release_android.yml` (falhar se secrets de assinatura faltarem + exibir SHA-256 do certificado) e criar `.github/workflows/ci.yml` (`flutter analyze` + `flutter test` em PRs e `main`)
+- [x] Atualizar versão para `0.2.0+2` e validar build local assinado (`CN=DaoStream`)
+- [x] Criar checklist de 15 validações em aparelho real (`docs/device_test_checklist.md`)
+- [ ] Configurar os 4 secrets no GitHub (`Settings → Secrets → Actions`) e subir tag `v0.2.0` para o primeiro teste real de auto-update
+
+### M1 — Estabilização & Qualidade
+- [ ] Teste opt-in do resolvedor MangaDex contra a API real + limite de concorrência/backoff nos downloads offline
+- [ ] Modularizar `reader_screen.dart` e `work_detail_screen.dart` em componentes menores
+- [ ] Substituir `catch (_) {}` silenciosos por logging estruturado + tela de **Diagnóstico** (relays, cache, versão, assinatura)
+- [ ] Internacionalização (`gen-l10n`): PT-BR + EN
+
+### M2 — Conteúdo, Relay Próprio & Fontes Plugáveis
+- [ ] Subir `strfry` dedicado (`daostream_policy.py` incluindo `35004`) → `wss://relay.daostream.app` em 1º lugar
+- [ ] Bot Curador priorizando capítulos hospedados + tags `i: mangadex:<uuid>` e painel `/status`
+- [ ] Abstração de fontes plugáveis (`ISource`) para isolar MangaDex e permitir builds sem fontes de terceiros
+
+### M3 — Engajamento Social
+- [ ] Stories automáticos de novos capítulos das obras da biblioteca
+- [ ] Notificações locais de novos capítulos (WorkManager)
+- [ ] Busca de usuários, listas públicas compartilháveis e estatísticas de leitura
+
+### M4 — Distribuição & Sustentabilidade
+- [ ] Definir canais de distribuição (APK direto + F-Droid/Obtainium vs. Play Store conforme posicionamento de fontes)
+- [ ] Página de apoio via Zaps (NIP-57) para criadores e projeto
+- [ ] Builds automatizados Windows (MSIX) e Web hospedada

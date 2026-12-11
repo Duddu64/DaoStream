@@ -9,6 +9,7 @@ import '../../data/services/wallpaper_storage.dart';
 import '../controllers/theme_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_factory.dart';
+import '../widgets/community_theme_store_tab.dart';
 import '../widgets/theme_wallpaper_backdrop.dart';
 
 /// Loja e Estúdio de Temas do DaoStream (**Theme Factory**).
@@ -242,33 +243,54 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
     final notifier = ref.read(daoThemeConfigProvider.notifier);
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Theme Factory'),
-        actions: [
-          IconButton(
-            tooltip: 'Exportar tema (JSON)',
-            icon: const Icon(Icons.copy_all_outlined),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: config.toEncodedJson()));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('JSON do tema copiado para compartilhar!'),
-                ),
-              );
-            },
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Theme Factory'),
+          actions: [
+            IconButton(
+              tooltip: 'Publicar tema na Loja NOSTR',
+              icon: const Icon(Icons.publish_rounded),
+              onPressed: () => showPublishThemeSheet(context),
+            ),
+            IconButton(
+              tooltip: 'Exportar tema (JSON)',
+              icon: const Icon(Icons.copy_all_outlined),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: config.toEncodedJson()));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('JSON do tema copiado para compartilhar!'),
+                  ),
+                );
+              },
+            ),
+            IconButton(
+              tooltip: 'Importar tema (JSON)',
+              icon: const Icon(Icons.download_outlined),
+              onPressed: _openImportThemeDialog,
+            ),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(
+                icon: Icon(Icons.palette_outlined, size: 18),
+                text: 'Estúdio',
+              ),
+              Tab(
+                icon: Icon(Icons.storefront_outlined, size: 18),
+                text: 'Loja Comunidade',
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Importar tema (JSON)',
-            icon: const Icon(Icons.download_outlined),
-            onPressed: _openImportThemeDialog,
-          ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 740),
-          child: ListView(
+        ),
+        body: TabBarView(
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 740),
+                child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
               // 1. Live Preview Card
@@ -550,8 +572,18 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 14),
+              FilledButton.tonalIcon(
+                onPressed: () => showPublishThemeSheet(context),
+                icon: const Icon(Icons.publish_rounded),
+                label: const Text('Publicar este tema na Loja NOSTR'),
+              ),
             ],
           ),
+        ),
+      ),
+      const CommunityThemeStoreTab(),
+          ],
         ),
       ),
     );

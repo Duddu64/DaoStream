@@ -11,8 +11,8 @@ import 'app_update_platform.dart';
 /// Versão padrão compilada (sincronizada com `pubspec.yaml`; no Android o
 /// runtime lê `versionName`/`versionCode` diretamente do `PackageManager`).
 abstract final class AppBuildVersion {
-  static const String fallbackVersion = '0.1.0';
-  static const int fallbackBuildNumber = 1;
+  static const String fallbackVersion = '0.2.0';
+  static const int fallbackBuildNumber = 2;
 }
 
 /// Comparador SemVer simples suportando tags como `v0.2.0`, `0.2.0+5` e `0.2.0-beta.1`.

@@ -9,6 +9,7 @@ import '../../data/repositories/feed.dart';
 import '../../data/repositories/interaction_repository.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../data/repositories/profile_repository.dart';
+import '../../data/repositories/theme_store_repository.dart';
 import '../../data/repositories/work_repository.dart';
 import '../../data/services/auth.dart';
 import '../../data/services/blossom_client.dart';
@@ -20,6 +21,7 @@ import '../../domain/repositories/feed_repository.dart';
 import '../../domain/repositories/interaction_repository.dart';
 import '../../domain/repositories/library_repository.dart';
 import '../../domain/repositories/profile_repository.dart';
+import '../../domain/repositories/theme_store_repository.dart';
 import '../../domain/repositories/work_repository.dart';
 import '../config/app_config.dart';
 import '../nostr/nostr_event_validator.dart';
@@ -127,6 +129,13 @@ final profileRepositoryProvider = Provider<IProfileRepository>((ref) {
 final workRepositoryProvider = Provider<IWorkRepository>((ref) {
   return WorkRepository(
     nostrDataSource: ref.read(nostrDataSourceProvider),
+    localStore: ref.read(localEventStoreProvider),
+  );
+});
+
+final themeStoreRepositoryProvider = Provider<IThemeStoreRepository>((ref) {
+  return ThemeStoreRepository(
+    ref.read(nostrDataSourceProvider),
     localStore: ref.read(localEventStoreProvider),
   );
 });

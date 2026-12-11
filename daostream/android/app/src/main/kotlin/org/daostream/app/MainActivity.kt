@@ -62,6 +62,14 @@ class MainActivity : FlutterActivity() {
                     result.success(dir.absolutePath)
                 }
 
+                "getOfflineStorageDir" -> {
+                    val dir = File(filesDir, "daostream_offline")
+                    if (!dir.exists()) {
+                        dir.mkdirs()
+                    }
+                    result.success(dir.absolutePath)
+                }
+
                 "canRequestPackageInstalls" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         result.success(packageManager.canRequestPackageInstalls())

@@ -13,6 +13,7 @@ import '../../domain/entities/review.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/offline_download_controller.dart';
 import '../controllers/work_detail_controller.dart';
 import '../utils/chapter_grouping.dart';
 import '../widgets/post_composer_sheet.dart';
@@ -518,7 +519,7 @@ class _WorkTabBarDelegate extends SliverPersistentHeaderDelegate {
       backgroundColor != oldDelegate.backgroundColor;
 }
 
-class _ChaptersTab extends StatefulWidget {
+class _ChaptersTab extends ConsumerStatefulWidget {
   final WorkEntity work;
   final AsyncValue<List<ChapterEntity>> chaptersAsync;
   final Set<String> readChapters;
@@ -534,10 +535,10 @@ class _ChaptersTab extends StatefulWidget {
   });
 
   @override
-  State<_ChaptersTab> createState() => _ChaptersTabState();
+  ConsumerState<_ChaptersTab> createState() => _ChaptersTabState();
 }
 
-class _ChaptersTabState extends State<_ChaptersTab> {
+class _ChaptersTabState extends ConsumerState<_ChaptersTab> {
   /// `null` = Todos os idiomas (agrupados por capítulo com pílulas clicáveis).
   String? _selectedLangKey;
 
@@ -557,28 +558,78 @@ class _ChaptersTabState extends State<_ChaptersTab> {
     );
   }
 
+  Future<void> _downloadAllVisible(
+    BuildContext context,
+    List<ChapterGroup> groups,
+    String? activeLang,
+  ) async {
+    final targets = groups
+        .map((g) => g.preferredTranslation(preferredLangKey: activeLang))
+        .toList(growable: false);
+    final added = await ref
+        .read(offlineDownloadControllerProvider.notifier)
+        .enqueueBatch(work: widget.work, chapters: targets);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          added > 0
+              ? '$added capítulo(s) adicionado(s) à fila de downloads offline.'
+              : 'Todos os capítulos visíveis já estão baixados ou na fila.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final downloads = ref.watch(offlineDownloadControllerProvider);
+    final storageSupported = ref.watch(offlineChapterStorageProvider).isSupported;
 
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PublishChapterScreen(work: widget.work),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.add_box_outlined),
-              label: const Text('Publicar capítulo (kind 35002)'),
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PublishChapterScreen(work: widget.work),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.add_box_outlined, size: 18),
+                  label: const Text('Publicar capítulo'),
+                ),
+              ),
+              if (storageSupported &&
+                  (widget.chaptersAsync.value?.isNotEmpty ?? false)) ...[
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    final all = widget.chaptersAsync.value ?? const [];
+                    final avail = extractAvailableChapterLanguages(all);
+                    final activeLang =
+                        _selectedLangKey != null &&
+                            avail.contains(_selectedLangKey)
+                        ? _selectedLangKey
+                        : null;
+                    final groups = groupChaptersByNumber(
+                      all,
+                      filterLangKey: activeLang,
+                    );
+                    _downloadAllVisible(context, groups, activeLang);
+                  },
+                  icon: const Icon(Icons.download_for_offline_outlined, size: 18),
+                  label: const Text('Baixar tudo'),
+                ),
+              ],
+            ],
           ),
         ),
         Expanded(
@@ -716,6 +767,17 @@ class _ChaptersTabState extends State<_ChaptersTab> {
                                           ],
                                         ),
                                       ),
+                                      if (storageSupported)
+                                        _ChapterDownloadAction(
+                                          work: widget.work,
+                                          chapter: chapter,
+                                          isDownloaded: downloads.isDownloaded(
+                                            chapter.coordinate.toTagValue(),
+                                          ),
+                                          job: downloads.jobFor(
+                                            chapter.coordinate.toTagValue(),
+                                          ),
+                                        ),
                                       if (chapter.isExternalOnly &&
                                           chapter.externalUrl != null)
                                         IconButton(
@@ -806,6 +868,98 @@ class _ChaptersTabState extends State<_ChaptersTab> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ChapterDownloadAction extends ConsumerWidget {
+  final WorkEntity work;
+  final ChapterEntity chapter;
+  final bool isDownloaded;
+  final OfflineDownloadJob? job;
+
+  const _ChapterDownloadAction({
+    required this.work,
+    required this.chapter,
+    required this.isDownloaded,
+    this.job,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final key = chapter.coordinate.toTagValue();
+
+    if (isDownloaded) {
+      return IconButton(
+        tooltip: 'Baixado offline (toque para remover)',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(Icons.offline_pin_rounded, size: 20, color: cs.primary),
+        onPressed: () async {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Remover download offline?'),
+              content: Text(
+                'Cap. ${chapter.chapterNumberRaw} será removido do armazenamento local.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Remover'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed == true) {
+            await ref
+                .read(offlineDownloadControllerProvider.notifier)
+                .deleteDownloadedChapter(key);
+          }
+        },
+      );
+    }
+
+    if (job != null && job!.isActive) {
+      return IconButton(
+        tooltip: 'Cancelar download (${job!.completedPages}/${job!.totalPages})',
+        visualDensity: VisualDensity.compact,
+        onPressed: () => ref
+            .read(offlineDownloadControllerProvider.notifier)
+            .cancelDownload(key),
+        icon: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            value: job!.progress,
+            strokeWidth: 2.2,
+          ),
+        ),
+      );
+    }
+
+    if (job != null && job!.status == OfflineDownloadStatus.failed) {
+      return IconButton(
+        tooltip: job!.errorMessage ?? 'Falha ao baixar — tentar novamente',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(Icons.error_outline, size: 20, color: cs.error),
+        onPressed: () => ref
+            .read(offlineDownloadControllerProvider.notifier)
+            .enqueueChapter(work: work, chapter: chapter),
+      );
+    }
+
+    return IconButton(
+      tooltip: 'Baixar capítulo offline',
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.download_for_offline_outlined, size: 20),
+      onPressed: () => ref
+          .read(offlineDownloadControllerProvider.notifier)
+          .enqueueChapter(work: work, chapter: chapter),
     );
   }
 }

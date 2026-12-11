@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/relay_manager_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'downloads_screen.dart';
 import 'theme_factory_screen.dart';
 
 /// Central de Configurações técnicas do DaoStream:
@@ -557,6 +558,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             onPressed: _flushCache,
                             icon: const Icon(Icons.save_outlined, size: 16),
                             label: const Text('Salvar snapshot'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const DownloadsScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.download_for_offline_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Downloads offline'),
                           ),
                           TextButton.icon(
                             onPressed: _clearCache,

@@ -18,6 +18,7 @@ class MediaAsset {
   final int? height;
   final String? blurhash;
   final List<String> fallbackUrls;
+  final String? localFilePath;
 
   const MediaAsset({
     required this.url,
@@ -27,7 +28,11 @@ class MediaAsset {
     this.height,
     this.blurhash,
     this.fallbackUrls = const [],
+    this.localFilePath,
   });
+
+  bool get isLocalFile =>
+      localFilePath != null && localFilePath!.trim().isNotEmpty;
 
   double? get aspectRatio =>
       (width != null && height != null && height! > 0)
@@ -42,10 +47,12 @@ class MediaAsset {
           sha256 == other.sha256 &&
           mimeType == other.mimeType &&
           width == other.width &&
-          height == other.height;
+          height == other.height &&
+          localFilePath == other.localFilePath;
 
   @override
-  int get hashCode => Object.hash(url, sha256, mimeType, width, height);
+  int get hashCode =>
+      Object.hash(url, sha256, mimeType, width, height, localFilePath);
 }
 
 class AltTitle {

@@ -40,6 +40,7 @@ abstract final class NostrKinds {
   static const int daoStreamWork = 35001;
   static const int daoStreamChapter = 35002;
   static const int daoStreamReview = 35003;
+  static const int daoStreamTheme = 35004;
 }
 
 abstract final class DaoStreamSchemas {
@@ -47,6 +48,7 @@ abstract final class DaoStreamSchemas {
   static const String chapterV1 = 'daostream.chapter.v1';
   static const String reviewV1 = 'daostream.review.v1';
   static const String progressV1 = 'daostream.progress.v1';
+  static const String themeV1 = 'daostream.theme.v1';
 }
 
 abstract final class DaoStreamCurators {

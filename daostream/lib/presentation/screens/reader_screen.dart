@@ -9,10 +9,12 @@ import '../../core/performance/image_memory_tuning.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/chapter_page_resolver.dart';
 import '../../data/services/external_url_launcher.dart';
+import '../../data/services/offline_chapter_storage.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/offline_download_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/work_detail_controller.dart';
 import '../theme/reader_settings.dart';
@@ -112,11 +114,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _tapZoneMode = _resolveTapZoneMode(prefs.readerTapZoneMode);
     _extra = prefs.readerExtra;
 
-    _resolvedPages = widget.chapter.pages;
-    _isExternalOnly = widget.chapter.isExternalOnly;
-    _sourceLabel = widget.chapter.pages.isNotEmpty
-        ? 'NOSTR / Blossom'
-        : 'Fonte oficial';
+    final offlinePages = ref
+        .read(offlineDownloadControllerProvider.notifier)
+        .offlineMediaAssetsFor(widget.chapter.coordinate.toTagValue());
+
+    if (offlinePages != null && offlinePages.isNotEmpty) {
+      _resolvedPages = offlinePages;
+      _isExternalOnly = false;
+      _sourceLabel = 'Offline (Local)';
+    } else if (widget.chapter.pages.isNotEmpty) {
+      _resolvedPages = widget.chapter.pages;
+      _isExternalOnly = false;
+      _sourceLabel = widget.chapter.pages.first.isLocalFile
+          ? 'Offline (Local)'
+          : 'NOSTR / Blossom';
+    } else {
+      _resolvedPages = const <MediaAsset>[];
+      _isExternalOnly = widget.chapter.isExternalOnly;
+      _sourceLabel = 'Fonte oficial';
+    }
 
     _currentPage = _totalPages == 0
         ? 0
@@ -431,8 +447,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     for (var offset = 1; offset <= 2; offset++) {
       final nextIndex = currentIndex + offset;
       if (nextIndex >= _totalPages) break;
+      final page = _resolvedPages[nextIndex];
+      if (page.isLocalFile) {
+        final localProvider = buildOfflinePageImageProvider(
+          page.localFilePath!,
+          cacheWidth: targetWidth,
+        );
+        if (localProvider != null) {
+          precacheImage(localProvider, context, onError: (_, _) {});
+        }
+        continue;
+      }
       final candidates = blossom.resolveCandidateUrls(
-        _resolvedPages[nextIndex],
+        page,
         extraBlossomServers: config.blossomServers,
       );
       if (candidates.isNotEmpty) {
@@ -1333,17 +1360,44 @@ class _ResilientPageImageState extends ConsumerState<_ResilientPageImage> {
   @override
   Widget build(BuildContext context) {
     final config = ref.read(appConfigProvider);
+    final aspect = widget.asset.aspectRatio ?? 0.68;
+    final cacheWidth = ImageMemoryTuning.computeOptimalPageCacheWidth(
+      context,
+      maxWidthPx: config.maxDecodedImageWidthPx,
+    );
+
+    if (widget.asset.isLocalFile) {
+      final localProvider = buildOfflinePageImageProvider(
+        widget.asset.localFilePath!,
+        cacheWidth: cacheWidth,
+      );
+      if (localProvider != null) {
+        return Image(
+          image: localProvider,
+          fit: widget.fit,
+          width: double.infinity,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => AspectRatio(
+            aspectRatio: aspect,
+            child: Container(
+              color: const Color(0xFF1A1A22),
+              alignment: Alignment.center,
+              child: Text(
+                'Arquivo offline ausente (pág. ${widget.pageNumber})',
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
     final candidates = ref
         .read(blossomClientProvider)
         .resolveCandidateUrls(
           widget.asset,
           extraBlossomServers: config.blossomServers,
         );
-    final aspect = widget.asset.aspectRatio ?? 0.68;
-    final cacheWidth = ImageMemoryTuning.computeOptimalPageCacheWidth(
-      context,
-      maxWidthPx: config.maxDecodedImageWidthPx,
-    );
 
     if (candidates.isEmpty || _candidateIndex >= candidates.length) {
       return AspectRatio(

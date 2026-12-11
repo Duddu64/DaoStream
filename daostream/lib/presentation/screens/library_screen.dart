@@ -5,7 +5,9 @@ import '../../domain/entities/reading_list.dart';
 import '../../domain/entities/reading_progress.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/offline_download_controller.dart';
 import '../widgets/work_card.dart';
+import 'downloads_screen.dart';
 import 'work_detail_screen.dart';
 
 class LibraryScreen extends ConsumerWidget {
@@ -45,7 +47,10 @@ class LibraryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryControllerProvider);
+    final downloads = ref.watch(offlineDownloadControllerProvider);
     final recentReads = _recentReads(library);
+    final badgeCount =
+        downloads.totalDownloadedChapters + downloads.activeJobsCount;
 
     return DefaultTabController(
       length: _tabs.length,
@@ -53,6 +58,21 @@ class LibraryScreen extends ConsumerWidget {
         appBar: AppBar(
           title: const Text('Minha Biblioteca'),
           actions: [
+            IconButton(
+              tooltip: 'Downloads offline',
+              icon: Badge(
+                isLabelVisible: badgeCount > 0,
+                label: Text('$badgeCount'),
+                child: const Icon(Icons.download_for_offline_outlined),
+              ),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DownloadsScreen(),
+                  ),
+                );
+              },
+            ),
             if (library.isSyncingRemote)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12),
