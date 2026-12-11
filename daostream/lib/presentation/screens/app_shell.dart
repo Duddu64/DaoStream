@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/theme_controller.dart';
+import '../controllers/update_controller.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/update_dialog.dart';
 import 'catalog_screen.dart';
 import 'feed_screen.dart';
 import 'library_screen.dart';
@@ -26,6 +30,20 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   // Índice da tela no IndexedStack: 0=Feed, 1=Explorar, 2=Biblioteca, 3=Perfil
   int _screenIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref
+              .read(appUpdateControllerProvider.notifier)
+              .checkOnStartupIfEnabled(),
+        );
+      }
+    });
+  }
 
   static const _screens = <Widget>[
     FeedScreen(),
@@ -215,7 +233,17 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
             const VerticalDivider(width: 1),
             Expanded(
-              child: IndexedStack(index: _screenIndex, children: _screens),
+              child: Column(
+                children: [
+                  const UpdateAvailableBanner(),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _screenIndex,
+                      children: _screens,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -223,7 +251,14 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
 
     return Scaffold(
-      body: IndexedStack(index: _screenIndex, children: _screens),
+      body: Column(
+        children: [
+          const UpdateAvailableBanner(),
+          Expanded(
+            child: IndexedStack(index: _screenIndex, children: _screens),
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         height: 66,
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,

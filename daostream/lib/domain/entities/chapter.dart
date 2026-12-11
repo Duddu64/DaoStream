@@ -18,6 +18,7 @@ class ChapterEntity {
   final String? groupName;
   final String? groupPubKey;
   final String? externalUrl; // Link oficial quando não hospeda páginas
+  final List<ExternalId> externalIds; // ex.: mangadex:<chapter_uuid> (NIP-73)
   final List<MediaAsset> pages;
   final String? releaseNotes;
   final String? spoilerWarning;
@@ -37,6 +38,7 @@ class ChapterEntity {
     this.groupName,
     this.groupPubKey,
     this.externalUrl,
+    this.externalIds = const [],
     this.pages = const [],
     this.releaseNotes,
     this.spoilerWarning,

@@ -23,6 +23,13 @@ class AppConfig {
     'MAX_DECODED_IMAGE_WIDTH_PX',
     defaultValue: 1440,
   );
+  static const String _envUpdateRepo = String.fromEnvironment(
+    'UPDATE_REPO',
+    defaultValue: 'Duddu64/DaoStream',
+  );
+  static const String _envUpdateManifestUrl = String.fromEnvironment(
+    'UPDATE_MANIFEST_URL',
+  );
 
   static const List<String> defaultBlossomServers = <String>[
     'https://blossom.primal.net',
@@ -37,6 +44,8 @@ class AppConfig {
   final int maxDecodedImageWidthPx;
   final Duration cacheFlushDebounce;
   final bool enableVerboseLogs;
+  final String updateGithubRepo;
+  final String? updateManifestUrl;
 
   const AppConfig({
     required this.environment,
@@ -47,6 +56,8 @@ class AppConfig {
     required this.maxDecodedImageWidthPx,
     required this.cacheFlushDebounce,
     required this.enableVerboseLogs,
+    this.updateGithubRepo = 'Duddu64/DaoStream',
+    this.updateManifestUrl,
   });
 
   factory AppConfig.fromEnvironment() {
@@ -56,6 +67,8 @@ class AppConfig {
       blossomCsv: _envBlossomServers,
       maxImageCacheMb: _envMaxImageCacheMb,
       maxDecodedWidthPx: _envMaxDecodedWidthPx,
+      updateGithubRepo: _envUpdateRepo,
+      updateManifestUrl: _envUpdateManifestUrl,
     );
   }
 
@@ -65,6 +78,8 @@ class AppConfig {
     String? blossomCsv,
     int maxImageCacheMb = 80,
     int maxDecodedWidthPx = 1440,
+    String updateGithubRepo = 'Duddu64/DaoStream',
+    String? updateManifestUrl,
   }) {
     final env = switch (envName.trim().toLowerCase()) {
       'prod' || 'production' => AppEnvironment.prod,
@@ -106,6 +121,10 @@ class AppConfig {
       maxDecodedImageWidthPx: safeMaxWidth,
       cacheFlushDebounce: const Duration(seconds: 2),
       enableVerboseLogs: env != AppEnvironment.prod,
+      updateGithubRepo: updateGithubRepo.trim().isEmpty
+          ? 'Duddu64/DaoStream'
+          : updateGithubRepo.trim(),
+      updateManifestUrl: NostrUrlValidator.sanitizeHttpsUrl(updateManifestUrl),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../presentation/theme/reader_settings.dart';
 import '../../presentation/theme/theme_factory.dart';
 import 'cache_persistence.dart';
 
@@ -12,6 +13,7 @@ class AppPreferencesData {
   final String? preferredReaderMode; // null = automático pela obra
   final String readerTapZoneMode; // 'standard' | 'inverted' | 'disabled'
   final DaoThemeConfig themeConfig;
+  final ReaderExtraPreferences readerExtra;
 
   const AppPreferencesData({
     this.themeModeName = 'dark',
@@ -21,6 +23,7 @@ class AppPreferencesData {
     this.preferredReaderMode,
     this.readerTapZoneMode = 'standard',
     this.themeConfig = const DaoThemeConfig(),
+    this.readerExtra = const ReaderExtraPreferences(),
   });
 
   AppPreferencesData copyWith({
@@ -32,6 +35,7 @@ class AppPreferencesData {
     bool clearPreferredReaderMode = false,
     String? readerTapZoneMode,
     DaoThemeConfig? themeConfig,
+    ReaderExtraPreferences? readerExtra,
   }) {
     final nextThemeConfig = themeConfig ?? this.themeConfig;
     return AppPreferencesData(
@@ -46,11 +50,12 @@ class AppPreferencesData {
           : (preferredReaderMode ?? this.preferredReaderMode),
       readerTapZoneMode: readerTapZoneMode ?? this.readerTapZoneMode,
       themeConfig: nextThemeConfig,
+      readerExtra: readerExtra ?? this.readerExtra,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'v': 2,
+    'v': 3,
     'themeModeName': themeModeName,
     'includeNsfw': includeNsfw,
     'readerAmoledBackground': readerAmoledBackground,
@@ -58,6 +63,7 @@ class AppPreferencesData {
     'preferredReaderMode': ?preferredReaderMode,
     'readerTapZoneMode': readerTapZoneMode,
     'themeConfig': themeConfig.toJson(),
+    'readerExtra': readerExtra.toJson(),
   };
 
   static AppPreferencesData fromJson(Map<String, dynamic> json) {
@@ -72,6 +78,10 @@ class AppPreferencesData {
     final parsedTheme = rawTheme is Map<String, dynamic>
         ? DaoThemeConfig.fromJson(rawTheme, fallbackThemeModeName: modeName)
         : DaoThemeConfig.fromJson(const {}, fallbackThemeModeName: modeName);
+    final rawExtra = json['readerExtra'];
+    final parsedExtra = rawExtra is Map<String, dynamic>
+        ? ReaderExtraPreferences.fromJson(rawExtra)
+        : const ReaderExtraPreferences();
 
     return AppPreferencesData(
       themeModeName: parsedTheme.mode.name,
@@ -85,6 +95,7 @@ class AppPreferencesData {
           ? tapZoneMode
           : 'standard',
       themeConfig: parsedTheme,
+      readerExtra: parsedExtra,
     );
   }
 
@@ -98,7 +109,8 @@ class AppPreferencesData {
           readerNightDimOpacity == other.readerNightDimOpacity &&
           preferredReaderMode == other.preferredReaderMode &&
           readerTapZoneMode == other.readerTapZoneMode &&
-          themeConfig == other.themeConfig;
+          themeConfig == other.themeConfig &&
+          readerExtra == other.readerExtra;
 
   @override
   int get hashCode => Object.hash(
@@ -109,6 +121,7 @@ class AppPreferencesData {
     preferredReaderMode,
     readerTapZoneMode,
     themeConfig,
+    readerExtra,
   );
 }
 

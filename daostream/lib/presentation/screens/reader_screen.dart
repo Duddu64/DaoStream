@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/performance/image_memory_tuning.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/chapter_page_resolver.dart';
 import '../../data/services/external_url_launcher.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
@@ -11,16 +15,26 @@ import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/work_detail_controller.dart';
+import '../theme/reader_settings.dart';
 import '../utils/chapter_grouping.dart';
 import '../widgets/spoiler_shield.dart';
 
 enum ReaderViewMode {
   vertical('Vertical (Webtoon)'),
   rtl('Horizontal (Mangá RTL)'),
-  ltr('Horizontal (LTR)');
+  ltr('Horizontal (LTR)'),
+  doublePageRtl('Página Dupla (RTL)'),
+  doublePageLtr('Página Dupla (LTR)');
 
   final String label;
   const ReaderViewMode(this.label);
+
+  bool get isVertical => this == ReaderViewMode.vertical;
+  bool get isDoublePage =>
+      this == ReaderViewMode.doublePageRtl ||
+      this == ReaderViewMode.doublePageLtr;
+  bool get isRtl =>
+      this == ReaderViewMode.rtl || this == ReaderViewMode.doublePageRtl;
 }
 
 enum ReaderTapZoneMode {
@@ -32,12 +46,13 @@ enum ReaderTapZoneMode {
   const ReaderTapZoneMode(this.label);
 }
 
-/// Leitor de Mangá/Manhwa/Manhua com suporte a:
-/// - Modos Vertical Contínuo, Horizontal RTL e Horizontal LTR;
-/// - Zoom via pinch (`InteractiveViewer`);
-/// - Modo AMOLED + filtro de brilho noturno;
-/// - Fallback resiliente de mirrors Blossom por página;
-/// - Sincronização de progresso e discussão por capítulo (NIP-22 + NIP-36).
+/// Leitor de Mangá/Manhwa/Manhua inspirado no **Kotatsu** com suporte a:
+/// - Resolução plugável de páginas (NOSTR/Blossom `imeta` + MangaDex At-Home ao vivo + navegador integrado);
+/// - Modos Webtoon Contínuo (com margem lateral e Auto-Scroll), Página Única (RTL/LTR) e Página Dupla (RTL/LTR);
+/// - Filtros de cor (`ColorFilter.matrix`: brilho, contraste, escala de cinza, inverter cores, sépia);
+/// - Zoom via pinch e toque duplo (`InteractiveViewer`);
+/// - Atalhos de teclado (Desktop/Web), gaveta rápida de capítulos, seletor bilíngue e barra discreta persistente;
+/// - Fallback resiliente de mirrors por página e discussão NIP-22 + NIP-36.
 class ReaderScreen extends ConsumerStatefulWidget {
   final WorkEntity work;
   final ChapterEntity chapter;
@@ -64,14 +79,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   late PageController _pageController;
   late ScrollController _scrollController;
   late TransformationController _zoomController;
+  late FocusNode _keyboardFocusNode;
   late int _currentPage;
+
+  List<MediaAsset> _resolvedPages = const <MediaAsset>[];
+  String _sourceLabel = 'NOSTR / Blossom';
+  String? _resolveError;
+  bool _isResolvingPages = false;
+  bool _isExternalOnly = false;
+
   Offset? _lastDoubleTapLocalPosition;
   bool _isZoomed = false;
   bool _showChrome = true;
   bool _amoledBackground = true;
   double _nightDimOpacity = 0.0;
+  ReaderExtraPreferences _extra = const ReaderExtraPreferences();
 
-  int get _totalPages => widget.chapter.pages.length;
+  Timer? _autoScrollTimer;
+  bool _isAutoScrolling = false;
+
+  int get _totalPages => _resolvedPages.length;
+  int get _pageViewItemCount =>
+      _mode.isDoublePage ? (_totalPages + 1) ~/ 2 : _totalPages;
 
   @override
   void initState() {
@@ -81,15 +110,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _nightDimOpacity = prefs.readerNightDimOpacity;
     _mode = _resolveInitialMode(prefs.preferredReaderMode);
     _tapZoneMode = _resolveTapZoneMode(prefs.readerTapZoneMode);
+    _extra = prefs.readerExtra;
+
+    _resolvedPages = widget.chapter.pages;
+    _isExternalOnly = widget.chapter.isExternalOnly;
+    _sourceLabel = widget.chapter.pages.isNotEmpty
+        ? 'NOSTR / Blossom'
+        : 'Fonte oficial';
 
     _currentPage = _totalPages == 0
         ? 0
         : widget.initialPage.clamp(0, _totalPages - 1);
-    _pageController = PageController(initialPage: _currentPage);
+    final initialPageViewIndex = _mode.isDoublePage
+        ? _currentPage ~/ 2
+        : _currentPage;
+    _pageController = PageController(initialPage: initialPageViewIndex);
     _scrollController = ScrollController()..addListener(_onVerticalScroll);
     _zoomController = TransformationController()..addListener(_onZoomChanged);
+    _keyboardFocusNode = FocusNode();
 
-    if (_mode == ReaderViewMode.vertical &&
+    if (_resolvedPages.isEmpty) {
+      final resolver = ref.read(chapterPageResolverProvider);
+      if (resolver.canResolveRemotely(
+        work: widget.work,
+        chapter: widget.chapter,
+      )) {
+        _isResolvingPages = true;
+        unawaited(_resolvePages());
+      }
+    } else {
+      _scheduleInitialVerticalJump();
+    }
+  }
+
+  void _scheduleInitialVerticalJump() {
+    if (_mode.isVertical &&
         (widget.initialScrollRatio > 0 || _currentPage > 0) &&
         _totalPages > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -101,6 +156,40 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             : (_totalPages <= 1 ? 0.0 : _currentPage / (_totalPages - 1));
         _scrollController.jumpTo(maxExtent * ratio);
       });
+    }
+  }
+
+  Future<void> _resolvePages({bool forceRefresh = false}) async {
+    if (mounted) {
+      setState(() {
+        _isResolvingPages = true;
+        _resolveError = null;
+      });
+    }
+
+    final resolver = ref.read(chapterPageResolverProvider);
+    final result = await resolver.resolve(
+      work: widget.work,
+      chapter: widget.chapter,
+      dataSaver: _extra.dataSaver,
+      forceRefresh: forceRefresh,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isResolvingPages = false;
+      _resolvedPages = result.pages;
+      _sourceLabel = result.sourceLabel;
+      _isExternalOnly = result.isExternalOnly && result.pages.isEmpty;
+      _resolveError = result.errorMessage;
+      _currentPage = _totalPages == 0
+          ? 0
+          : _currentPage.clamp(0, _totalPages - 1);
+    });
+
+    if (_totalPages > 0) {
+      _scheduleInitialVerticalJump();
+      _preloadUpcomingPages(_currentPage);
     }
   }
 
@@ -124,6 +213,49 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return ReaderTapZoneMode.standard;
   }
 
+  void _updateExtra(ReaderExtraPreferences next) {
+    setState(() => _extra = next);
+    unawaited(ref.read(appPreferencesProvider.notifier).setReaderExtra(next));
+  }
+
+  void _toggleAutoScroll() {
+    if (_isAutoScrolling) {
+      _stopAutoScroll();
+      return;
+    }
+    if (!_mode.isVertical || _totalPages == 0) return;
+
+    setState(() {
+      _isAutoScrolling = true;
+      _showChrome = false;
+    });
+
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = Timer.periodic(const Duration(milliseconds: 32), (_) {
+      if (!mounted || !_scrollController.hasClients) {
+        _stopAutoScroll();
+        return;
+      }
+      final pos = _scrollController.position;
+      final step = 1.8 * _extra.autoScrollSpeed;
+      final nextOffset = pos.pixels + step;
+      if (nextOffset >= pos.maxScrollExtent) {
+        _scrollController.jumpTo(pos.maxScrollExtent);
+        _stopAutoScroll();
+      } else {
+        _scrollController.jumpTo(nextOffset);
+      }
+    });
+  }
+
+  void _stopAutoScroll() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
+    if (_isAutoScrolling && mounted) {
+      setState(() => _isAutoScrolling = false);
+    }
+  }
+
   void _onZoomChanged() {
     final scale = _zoomController.value.getMaxScaleOnAxis();
     final zoomed = scale > 1.05;
@@ -139,6 +271,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   void _handleDoubleTap() {
+    _stopAutoScroll();
     final currentScale = _zoomController.value.getMaxScaleOnAxis();
     if (currentScale > 1.05) {
       _resetZoom();
@@ -153,7 +286,45 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _zoomController.value = matrix;
   }
 
+  void _stepNavigation({required bool goNext}) {
+    if (_totalPages == 0) return;
+    if (_mode.isVertical) {
+      if (!_scrollController.hasClients) return;
+      final viewport = MediaQuery.sizeOf(context).height * 0.72;
+      final delta = goNext ? viewport : -viewport;
+      final target = (_scrollController.offset + delta).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+
+    final currentViewIdx = _mode.isDoublePage ? _currentPage ~/ 2 : _currentPage;
+    final nextViewIdx = goNext ? currentViewIdx + 1 : currentViewIdx - 1;
+    if (nextViewIdx >= 0 && nextViewIdx <= _pageViewItemCount) {
+      _resetZoom();
+      if (_pageController.hasClients) {
+        _pageController.animateToPage(
+          nextViewIdx,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    }
+  }
+
   void _handleTapUp(TapUpDetails details) {
+    if (_isAutoScrolling) {
+      _stopAutoScroll();
+      setState(() => _showChrome = true);
+      return;
+    }
+
     if (_tapZoneMode == ReaderTapZoneMode.disabled) {
       setState(() => _showChrome = !_showChrome);
       return;
@@ -173,49 +344,45 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final tappedLeft = relX < 0.30;
     var goNext = !tappedLeft;
-    if (_mode == ReaderViewMode.rtl) {
+    if (_mode.isRtl) {
       goNext = !goNext;
     }
     if (_tapZoneMode == ReaderTapZoneMode.inverted) {
       goNext = !goNext;
     }
+    _stepNavigation(goNext: goNext);
+  }
 
-    if (_mode == ReaderViewMode.vertical) {
-      if (!_scrollController.hasClients) return;
-      final viewport = MediaQuery.sizeOf(context).height * 0.72;
-      final delta = goNext ? viewport : -viewport;
-      final target = (_scrollController.offset + delta).clamp(
-        0.0,
-        _scrollController.position.maxScrollExtent,
-      );
-      _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
-      return;
-    }
-
-    final nextIndex = goNext ? _currentPage + 1 : _currentPage - 1;
-    if (nextIndex >= 0 && nextIndex <= _totalPages) {
-      _resetZoom();
-      if (_pageController.hasClients) {
-        _pageController.animateToPage(
-          nextIndex,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-        );
-      }
+  void _handleKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.arrowDown) {
+      final goNext =
+          key == LogicalKeyboardKey.arrowRight && _mode.isRtl ? false : true;
+      _stepNavigation(goNext: goNext);
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.pageUp ||
+        key == LogicalKeyboardKey.arrowUp) {
+      final goNext =
+          key == LogicalKeyboardKey.arrowLeft && _mode.isRtl ? true : false;
+      _stepNavigation(goNext: goNext);
+    } else if (key == LogicalKeyboardKey.keyH) {
+      setState(() => _showChrome = !_showChrome);
     }
   }
 
   @override
   void dispose() {
+    _stopAutoScroll();
     _scrollController.removeListener(_onVerticalScroll);
     _scrollController.dispose();
     _pageController.dispose();
     _zoomController.removeListener(_onZoomChanged);
     _zoomController.dispose();
+    _keyboardFocusNode.dispose();
     super.dispose();
   }
 
@@ -231,8 +398,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
   }
 
-  void _onPageChanged(int pageIndex) {
+  void _onPageViewChanged(int viewIndex) {
     _resetZoom();
+    final pageIndex = _mode.isDoublePage
+        ? (viewIndex * 2).clamp(0, _totalPages == 0 ? 0 : _totalPages - 1)
+        : viewIndex.clamp(0, _totalPages == 0 ? 0 : _totalPages - 1);
     setState(() => _currentPage = pageIndex);
     final ratio = _totalPages <= 1 ? 1.0 : pageIndex / (_totalPages - 1);
     _persistProgress(pageIndex, ratio);
@@ -251,7 +421,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   void _preloadUpcomingPages(int currentIndex) {
-    if (!mounted) return;
+    if (!mounted || _totalPages == 0) return;
     final blossom = ref.read(blossomClientProvider);
     final config = ref.read(appConfigProvider);
     final targetWidth = ImageMemoryTuning.computeOptimalPageCacheWidth(
@@ -262,7 +432,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       final nextIndex = currentIndex + offset;
       if (nextIndex >= _totalPages) break;
       final candidates = blossom.resolveCandidateUrls(
-        widget.chapter.pages[nextIndex],
+        _resolvedPages[nextIndex],
         extraBlossomServers: config.blossomServers,
       );
       if (candidates.isNotEmpty) {
@@ -281,9 +451,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   void _jumpToPage(int index) {
     if (_totalPages == 0) return;
+    _stopAutoScroll();
     final clamped = index.clamp(0, _totalPages - 1);
     setState(() => _currentPage = clamped);
-    if (_mode == ReaderViewMode.vertical) {
+    if (_mode.isVertical) {
       if (_scrollController.hasClients &&
           _scrollController.position.maxScrollExtent > 0) {
         final targetOffset =
@@ -296,7 +467,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         );
       }
     } else if (_pageController.hasClients) {
-      _pageController.jumpToPage(clamped);
+      final viewIndex = _mode.isDoublePage ? clamped ~/ 2 : clamped;
+      _pageController.jumpToPage(viewIndex);
     }
     _persistProgress(
       clamped,
@@ -313,6 +485,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   void _openChapter(ChapterEntity target, {int initialPage = 0}) {
+    _stopAutoScroll();
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
@@ -326,6 +499,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   void _openChapterCommentsSheet() {
+    _stopAutoScroll();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -337,104 +511,434 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
+  void _openChaptersListSheet() {
+    _stopAutoScroll();
+    if (widget.allChapters.isEmpty) return;
+    final groups = groupChaptersByNumber(widget.allChapters);
+    final currentKey = chapterLogicalKey(widget.chapter);
+    final currentLang = normalizeChapterLanguageKey(widget.chapter.language);
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.65,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    'Capítulos (${groups.length})',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                    itemCount: groups.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (_, idx) {
+                      final group = groups[idx];
+                      final preferred = group.preferredTranslation(
+                        preferredLangKey: currentLang,
+                      );
+                      final isCurrent = group.logicalKey == currentKey;
+                      return Card(
+                        color: isCurrent
+                            ? theme.colorScheme.primaryContainer.withValues(
+                                alpha: 0.45,
+                              )
+                            : null,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(
+                            isCurrent
+                                ? Icons.play_circle_filled
+                                : Icons.menu_book_outlined,
+                            color: isCurrent
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                          title: Text(
+                            'Cap. ${group.chapterNumberRaw} — ${preferred.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Wrap(
+                            spacing: 4,
+                            children: [
+                              for (final variant in group.translations)
+                                ActionChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    formatChapterLanguageBadge(
+                                      variant.language,
+                                    ),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.of(ctx).pop();
+                                    if (variant.coordinate !=
+                                        widget.chapter.coordinate) {
+                                      _openChapter(variant);
+                                    }
+                                  },
+                                ),
+                            ],
+                          ),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            if (preferred.coordinate !=
+                                widget.chapter.coordinate) {
+                              _openChapter(preferred);
+                            }
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   void _openSettingsSheet() {
+    _stopAutoScroll();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
+          final theme = Theme.of(ctx);
+          final colorSettings = _extra.colorSettings;
+
           return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Configurações do leitor',
-                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Configurações do leitor',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Chip(
+                          avatar: const Icon(Icons.layers_outlined, size: 15),
+                          label: Text(
+                            _sourceLabel,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: ReaderViewMode.values.map((m) {
-                      return ChoiceChip(
-                        label: Text(m.label),
-                        selected: _mode == m,
-                        onSelected: (_) {
-                          setState(() => _mode = m);
-                          setModalState(() {});
-                          ref
-                              .read(appPreferencesProvider.notifier)
-                              .setPreferredReaderMode(m.name);
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Zonas de toque',
-                    style: Theme.of(ctx).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: ReaderTapZoneMode.values.map((tz) {
-                      return ChoiceChip(
-                        label: Text(tz.label),
-                        selected: _tapZoneMode == tz,
-                        onSelected: (_) {
-                          setState(() => _tapZoneMode = tz);
-                          setModalState(() {});
-                          ref
-                              .read(appPreferencesProvider.notifier)
-                              .setReaderTapZoneMode(tz.name);
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Fundo AMOLED (preto puro)'),
-                    value: _amoledBackground,
-                    onChanged: (val) {
-                      setState(() => _amoledBackground = val);
-                      setModalState(() {});
-                      ref
-                          .read(appPreferencesProvider.notifier)
-                          .setReaderAmoledBackground(val);
-                    },
-                  ),
-                  Row(
-                    children: [
-                      const Icon(Icons.brightness_low, size: 18),
-                      const SizedBox(width: 8),
-                      const Text('Filtro noturno'),
-                      Expanded(
-                        child: Slider(
-                          value: _nightDimOpacity,
-                          min: 0.0,
-                          max: 0.6,
-                          onChanged: (val) {
-                            setState(() => _nightDimOpacity = val);
+                    const SizedBox(height: 12),
+                    Text('Modo de leitura', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: ReaderViewMode.values.map((m) {
+                        return ChoiceChip(
+                          label: Text(m.label),
+                          selected: _mode == m,
+                          onSelected: (_) {
+                            setState(() {
+                              _mode = m;
+                              final targetViewIdx = m.isDoublePage
+                                  ? _currentPage ~/ 2
+                                  : _currentPage;
+                              if (_pageController.hasClients && !m.isVertical) {
+                                _pageController.jumpToPage(targetViewIdx);
+                              }
+                            });
                             setModalState(() {});
-                          },
-                          onChangeEnd: (val) {
                             ref
                                 .read(appPreferencesProvider.notifier)
-                                .setReaderNightDimOpacity(val);
+                                .setPreferredReaderMode(m.name);
                           },
-                        ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('Zonas de toque', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: ReaderTapZoneMode.values.map((tz) {
+                        return ChoiceChip(
+                          label: Text(tz.label),
+                          selected: _tapZoneMode == tz,
+                          onSelected: (_) {
+                            setState(() => _tapZoneMode = tz);
+                            setModalState(() {});
+                            ref
+                                .read(appPreferencesProvider.notifier)
+                                .setReaderTapZoneMode(tz.name);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_mode.isVertical) ...[
+                      Row(
+                        children: [
+                          const Icon(Icons.fit_screen_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Margem lateral (${(_extra.webtoonSidePadding * 100).round()}%)',
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: _extra.webtoonSidePadding,
+                              min: 0.0,
+                              max: 0.24,
+                              divisions: 12,
+                              onChanged: (val) {
+                                _updateExtra(
+                                  _extra.copyWith(webtoonSidePadding: val),
+                                );
+                                setModalState(() {});
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          const Icon(Icons.speed_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Auto-scroll (${_extra.autoScrollSpeed.toStringAsFixed(1)}x)',
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: _extra.autoScrollSpeed,
+                              min: 0.5,
+                              max: 3.0,
+                              divisions: 10,
+                              onChanged: (val) {
+                                _updateExtra(
+                                  _extra.copyWith(autoScrollSpeed: val),
+                                );
+                                setModalState(() {});
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Barra discreta de página'),
+                      subtitle: const Text(
+                        'Mostra página/capítulo mesmo com o HUD oculto',
+                      ),
+                      value: _extra.showPersistentFooter,
+                      onChanged: (val) {
+                        _updateExtra(_extra.copyWith(showPersistentFooter: val));
+                        setModalState(() {});
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Economia de dados (Data Saver)'),
+                      subtitle: const Text(
+                        'Usa imagens leves ao resolver capítulos do MangaDex',
+                      ),
+                      value: _extra.dataSaver,
+                      onChanged: (val) {
+                        _updateExtra(_extra.copyWith(dataSaver: val));
+                        setModalState(() {});
+                        if (widget.chapter.pages.isEmpty) {
+                          unawaited(_resolvePages(forceRefresh: true));
+                        }
+                      },
+                    ),
+                    const Divider(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Filtros de cor (estilo Kotatsu)',
+                            style: theme.textTheme.labelLarge,
+                          ),
+                        ),
+                        if (!colorSettings.isIdentity || _nightDimOpacity > 0)
+                          TextButton(
+                            onPressed: () {
+                              setState(() => _nightDimOpacity = 0.0);
+                              ref
+                                  .read(appPreferencesProvider.notifier)
+                                  .setReaderNightDimOpacity(0.0);
+                              _updateExtra(
+                                _extra.copyWith(
+                                  colorSettings: const ReaderColorSettings(),
+                                ),
+                              );
+                              setModalState(() {});
+                            },
+                            child: const Text('Resetar'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilterChip(
+                          label: const Text('Escala de cinza'),
+                          selected: colorSettings.grayscale,
+                          onSelected: (v) {
+                            _updateExtra(
+                              _extra.copyWith(
+                                colorSettings: colorSettings.copyWith(
+                                  grayscale: v,
+                                ),
+                              ),
+                            );
+                            setModalState(() {});
+                          },
+                        ),
+                        FilterChip(
+                          label: const Text('Inverter cores'),
+                          selected: colorSettings.invertColors,
+                          onSelected: (v) {
+                            _updateExtra(
+                              _extra.copyWith(
+                                colorSettings: colorSettings.copyWith(
+                                  invertColors: v,
+                                ),
+                              ),
+                            );
+                            setModalState(() {});
+                          },
+                        ),
+                        FilterChip(
+                          label: const Text('Sépia'),
+                          selected: colorSettings.sepia,
+                          onSelected: (v) {
+                            _updateExtra(
+                              _extra.copyWith(
+                                colorSettings: colorSettings.copyWith(sepia: v),
+                              ),
+                            );
+                            setModalState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Fundo AMOLED (preto puro)'),
+                      value: _amoledBackground,
+                      onChanged: (val) {
+                        setState(() => _amoledBackground = val);
+                        setModalState(() {});
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .setReaderAmoledBackground(val);
+                      },
+                    ),
+                    Row(
+                      children: [
+                        const Icon(Icons.brightness_low, size: 18),
+                        const SizedBox(width: 8),
+                        const Text('Filtro noturno'),
+                        Expanded(
+                          child: Slider(
+                            value: _nightDimOpacity,
+                            min: 0.0,
+                            max: 0.6,
+                            onChanged: (val) {
+                              setState(() => _nightDimOpacity = val);
+                              setModalState(() {});
+                            },
+                            onChangeEnd: (val) {
+                              ref
+                                  .read(appPreferencesProvider.notifier)
+                                  .setReaderNightDimOpacity(val);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        const Icon(Icons.wb_sunny_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        const Text('Brilho'),
+                        Expanded(
+                          child: Slider(
+                            value: colorSettings.brightness,
+                            min: -0.4,
+                            max: 0.4,
+                            onChanged: (val) {
+                              _updateExtra(
+                                _extra.copyWith(
+                                  colorSettings: colorSettings.copyWith(
+                                    brightness: val,
+                                  ),
+                                ),
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        const Icon(Icons.contrast, size: 18),
+                        const SizedBox(width: 8),
+                        const Text('Contraste'),
+                        Expanded(
+                          child: Slider(
+                            value: colorSettings.contrast,
+                            min: 0.6,
+                            max: 1.6,
+                            onChanged: (val) {
+                              _updateExtra(
+                                _extra.copyWith(
+                                  colorSettings: colorSettings.copyWith(
+                                    contrast: val,
+                                  ),
+                                ),
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -452,134 +956,236 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       widget.allChapters,
       widget.chapter,
     );
+    final colorMatrix = _extra.colorSettings.buildColorMatrix();
 
-    return Scaffold(
-      backgroundColor: bgColor,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            child: widget.chapter.isExternalOnly
-                ? _ExternalChapterView(
+    Widget readerContent;
+    if (_isResolvingPages) {
+      readerContent = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 14),
+            Text(
+              'Buscando páginas do capítulo...',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
+            ),
+          ],
+        ),
+      );
+    } else if (_totalPages > 0) {
+      final rawPagesWidget = _mode.isVertical
+          ? _buildVerticalReader(nextChapter)
+          : _mode.isDoublePage
+          ? _buildDoublePageReader(nextChapter)
+          : _buildHorizontalReader(nextChapter);
+      readerContent = colorMatrix != null
+          ? ColorFiltered(
+              colorFilter: ColorFilter.matrix(colorMatrix),
+              child: rawPagesWidget,
+            )
+          : rawPagesWidget;
+    } else if (_isExternalOnly) {
+      readerContent = _ExternalChapterView(
+        chapter: widget.chapter,
+        errorMessage: _resolveError,
+        translations: translations,
+        onSelectTranslation: (alt) => _openChapter(alt),
+        onRetryResolve: ref
+                .read(chapterPageResolverProvider)
+                .canResolveRemotely(work: widget.work, chapter: widget.chapter)
+            ? () => _resolvePages(forceRefresh: true)
+            : null,
+        onOpenComments: _openChapterCommentsSheet,
+      );
+    } else {
+      readerContent = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _resolveError ??
+                    'Este capítulo ainda não possui páginas anexadas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
+              ),
+              if (ref
+                  .read(chapterPageResolverProvider)
+                  .canResolveRemotely(
+                    work: widget.work,
                     chapter: widget.chapter,
-                    onOpenComments: _openChapterCommentsSheet,
-                  )
-                : _totalPages == 0
-                ? Center(
-                    child: Text(
-                      'Este capítulo ainda não possui páginas anexadas.',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
-                    ),
-                  )
-                : _mode == ReaderViewMode.vertical
-                ? _buildVerticalReader(nextChapter)
-                : _buildHorizontalReader(nextChapter),
+                  )) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => _resolvePages(forceRefresh: true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tentar novamente'),
+                ),
+              ],
+            ],
           ),
-          if (_nightDimOpacity > 0)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ColoredBox(
-                  color: Colors.black.withValues(alpha: _nightDimOpacity),
+        ),
+      );
+    }
+
+    return KeyboardListener(
+      focusNode: _keyboardFocusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
+        backgroundColor: bgColor,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(child: readerContent),
+            if (_nightDimOpacity > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: _nightDimOpacity),
+                  ),
                 ),
               ),
-            ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: AnimatedSlide(
-              offset: _showChrome ? Offset.zero : const Offset(0, -1),
-              duration: const Duration(milliseconds: 180),
-              child: _ReaderTopBar(
-                title: widget.work.title,
-                subtitle:
-                    'Cap. ${widget.chapter.chapterNumberRaw} • ${formatChapterLanguageBadge(widget.chapter.language)} • ${_mode.label}',
-                currentChapter: widget.chapter,
-                translations: translations,
-                onSelectTranslation: (alt) {
-                  if (alt.coordinate == widget.chapter.coordinate) return;
-                  _openChapter(alt, initialPage: _currentPage);
-                },
-                onBack: () => Navigator.of(context).pop(),
-                onOpenSettings: _openSettingsSheet,
-                onOpenComments: _openChapterCommentsSheet,
-              ),
-            ),
-          ),
-          if (_totalPages > 0)
             Positioned(
+              top: 0,
               left: 0,
               right: 0,
-              bottom: 0,
               child: AnimatedSlide(
-                offset: _showChrome ? Offset.zero : const Offset(0, 1),
+                offset: _showChrome ? Offset.zero : const Offset(0, -1),
                 duration: const Duration(milliseconds: 180),
-                child: _ReaderBottomBar(
-                  currentPage: _currentPage,
-                  totalPages: _totalPages,
-                  onJumpToPage: _jumpToPage,
-                  onPreviousChapter: prevChapter != null
-                      ? () => _openChapter(prevChapter)
-                      : null,
-                  onNextChapter: nextChapter != null
-                      ? () => _openChapter(nextChapter)
-                      : null,
+                child: _ReaderTopBar(
+                  title: widget.work.title,
+                  subtitle:
+                      'Cap. ${widget.chapter.chapterNumberRaw} • ${formatChapterLanguageBadge(widget.chapter.language)} • ${_mode.label}',
+                  currentChapter: widget.chapter,
+                  translations: translations,
+                  hasChaptersList: widget.allChapters.length > 1,
+                  onOpenChaptersList: _openChaptersListSheet,
+                  onSelectTranslation: (alt) {
+                    if (alt.coordinate == widget.chapter.coordinate) return;
+                    _openChapter(alt, initialPage: _currentPage);
+                  },
+                  onBack: () => Navigator.of(context).pop(),
+                  onOpenSettings: _openSettingsSheet,
+                  onOpenComments: _openChapterCommentsSheet,
                 ),
               ),
             ),
-        ],
+            if (!_showChrome && _extra.showPersistentFooter && _totalPages > 0)
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: SafeArea(
+                  top: false,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.62),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${_currentPage + 1}/$_totalPages • Cap. ${widget.chapter.chapterNumberRaw} • ${formatChapterLanguageBadge(widget.chapter.language)}',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_totalPages > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: AnimatedSlide(
+                  offset: _showChrome ? Offset.zero : const Offset(0, 1),
+                  duration: const Duration(milliseconds: 180),
+                  child: _ReaderBottomBar(
+                    currentPage: _currentPage,
+                    totalPages: _totalPages,
+                    showAutoScroll: _mode.isVertical,
+                    isAutoScrolling: _isAutoScrolling,
+                    onToggleAutoScroll: _toggleAutoScroll,
+                    onJumpToPage: _jumpToPage,
+                    onPreviousChapter: prevChapter != null
+                        ? () => _openChapter(prevChapter)
+                        : null,
+                    onNextChapter: nextChapter != null
+                        ? () => _openChapter(nextChapter)
+                        : null,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildVerticalReader(ChapterEntity? nextChapter) {
+    final sidePadding =
+        MediaQuery.sizeOf(context).width * _extra.webtoonSidePadding;
     return InteractiveViewer(
       transformationController: _zoomController,
       panEnabled: _isZoomed,
       minScale: 1.0,
       maxScale: 3.0,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTapUp: _handleTapUp,
-        onDoubleTapDown: (details) =>
-            _lastDoubleTapLocalPosition = details.localPosition,
-        onDoubleTap: _handleDoubleTap,
-        child: ListView.builder(
-          controller: _scrollController,
-          padding: EdgeInsets.zero,
-          cacheExtent: 1200,
-          addAutomaticKeepAlives: false,
-          itemCount: _totalPages + 1,
-          itemBuilder: (context, index) {
-            if (index == _totalPages) {
-              return _ChapterEndCard(
-                chapter: widget.chapter,
-                nextChapter: nextChapter,
-                onOpenComments: _openChapterCommentsSheet,
-                onNextChapter: nextChapter != null
-                    ? () => _openChapter(nextChapter)
-                    : null,
+      child: NotificationListener<UserScrollNotification>(
+        onNotification: (_) {
+          if (_isAutoScrolling) _stopAutoScroll();
+          return false;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTapUp: _handleTapUp,
+          onDoubleTapDown: (details) =>
+              _lastDoubleTapLocalPosition = details.localPosition,
+          onDoubleTap: _handleDoubleTap,
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: EdgeInsets.symmetric(horizontal: sidePadding),
+            cacheExtent: 1200,
+            addAutomaticKeepAlives: false,
+            itemCount: _totalPages + 1,
+            itemBuilder: (context, index) {
+              if (index == _totalPages) {
+                return _ChapterEndCard(
+                  chapter: widget.chapter,
+                  nextChapter: nextChapter,
+                  onOpenComments: _openChapterCommentsSheet,
+                  onNextChapter: nextChapter != null
+                      ? () => _openChapter(nextChapter)
+                      : null,
+                );
+              }
+              return _ResilientPageImage(
+                asset: _resolvedPages[index],
+                pageNumber: index + 1,
               );
-            }
-            return _ResilientPageImage(
-              asset: widget.chapter.pages[index],
-              pageNumber: index + 1,
-            );
-          },
+            },
+          ),
         ),
       ),
     );
   }
 
   Widget _buildHorizontalReader(ChapterEntity? nextChapter) {
-    final isRtl = _mode == ReaderViewMode.rtl;
     return PageView.builder(
       controller: _pageController,
       physics: _isZoomed
           ? const NeverScrollableScrollPhysics()
           : const PageScrollPhysics(),
-      reverse: isRtl,
-      onPageChanged: _onPageChanged,
+      reverse: _mode.isRtl,
+      onPageChanged: _onPageViewChanged,
       itemCount: _totalPages + 1,
       itemBuilder: (context, index) {
         if (index == _totalPages) {
@@ -610,10 +1216,92 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             child: SizedBox.expand(
               child: Center(
                 child: _ResilientPageImage(
-                  asset: widget.chapter.pages[index],
+                  asset: _resolvedPages[index],
                   pageNumber: index + 1,
                   fit: BoxFit.contain,
                 ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDoublePageReader(ChapterEntity? nextChapter) {
+    final spreadCount = _pageViewItemCount;
+    final isRtl = _mode.isRtl;
+
+    return PageView.builder(
+      controller: _pageController,
+      physics: _isZoomed
+          ? const NeverScrollableScrollPhysics()
+          : const PageScrollPhysics(),
+      reverse: isRtl,
+      onPageChanged: _onPageViewChanged,
+      itemCount: spreadCount + 1,
+      itemBuilder: (context, spreadIndex) {
+        if (spreadIndex == spreadCount) {
+          return Center(
+            child: _ChapterEndCard(
+              chapter: widget.chapter,
+              nextChapter: nextChapter,
+              onOpenComments: _openChapterCommentsSheet,
+              onNextChapter: nextChapter != null
+                  ? () => _openChapter(nextChapter)
+                  : null,
+            ),
+          );
+        }
+
+        final firstIndex = spreadIndex * 2;
+        final secondIndex = firstIndex + 1;
+        final hasSecond = secondIndex < _totalPages;
+
+        final firstWidget = Expanded(
+          child: Center(
+            child: _ResilientPageImage(
+              asset: _resolvedPages[firstIndex],
+              pageNumber: firstIndex + 1,
+              fit: BoxFit.contain,
+            ),
+          ),
+        );
+        final secondWidget = hasSecond
+            ? Expanded(
+                child: Center(
+                  child: _ResilientPageImage(
+                    asset: _resolvedPages[secondIndex],
+                    pageNumber: secondIndex + 1,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              )
+            : null;
+
+        final children = secondWidget == null
+            ? <Widget>[firstWidget]
+            : isRtl
+            ? <Widget>[secondWidget, firstWidget]
+            : <Widget>[firstWidget, secondWidget];
+
+        return InteractiveViewer(
+          transformationController: spreadIndex == (_currentPage ~/ 2)
+              ? _zoomController
+              : null,
+          panEnabled: _isZoomed,
+          minScale: 1.0,
+          maxScale: 3.5,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: _handleTapUp,
+            onDoubleTapDown: (details) =>
+                _lastDoubleTapLocalPosition = details.localPosition,
+            onDoubleTap: _handleDoubleTap,
+            child: SizedBox.expand(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
               ),
             ),
           ),
@@ -734,6 +1422,8 @@ class _ReaderTopBar extends StatelessWidget {
   final String subtitle;
   final ChapterEntity currentChapter;
   final List<ChapterEntity> translations;
+  final bool hasChaptersList;
+  final VoidCallback onOpenChaptersList;
   final ValueChanged<ChapterEntity> onSelectTranslation;
   final VoidCallback onBack;
   final VoidCallback onOpenSettings;
@@ -744,6 +1434,8 @@ class _ReaderTopBar extends StatelessWidget {
     required this.subtitle,
     required this.currentChapter,
     required this.translations,
+    required this.hasChaptersList,
+    required this.onOpenChaptersList,
     required this.onSelectTranslation,
     required this.onBack,
     required this.onOpenSettings,
@@ -847,6 +1539,12 @@ class _ReaderTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (hasChaptersList)
+                IconButton(
+                  tooltip: 'Lista de capítulos',
+                  icon: const Icon(Icons.list_alt_rounded, color: Colors.white),
+                  onPressed: onOpenChaptersList,
+                ),
               IconButton(
                 tooltip: 'Discussão do capítulo',
                 icon: const Icon(Icons.forum_outlined, color: Colors.white),
@@ -868,6 +1566,9 @@ class _ReaderTopBar extends StatelessWidget {
 class _ReaderBottomBar extends StatelessWidget {
   final int currentPage;
   final int totalPages;
+  final bool showAutoScroll;
+  final bool isAutoScrolling;
+  final VoidCallback onToggleAutoScroll;
   final ValueChanged<int> onJumpToPage;
   final VoidCallback? onPreviousChapter;
   final VoidCallback? onNextChapter;
@@ -875,6 +1576,9 @@ class _ReaderBottomBar extends StatelessWidget {
   const _ReaderBottomBar({
     required this.currentPage,
     required this.totalPages,
+    required this.showAutoScroll,
+    required this.isAutoScrolling,
+    required this.onToggleAutoScroll,
     required this.onJumpToPage,
     this.onPreviousChapter,
     this.onNextChapter,
@@ -911,6 +1615,19 @@ class _ReaderBottomBar extends StatelessWidget {
                   onChanged: (v) => onJumpToPage(v.round()),
                 ),
               ),
+              if (showAutoScroll)
+                IconButton(
+                  tooltip: isAutoScrolling
+                      ? 'Pausar auto-scroll'
+                      : 'Iniciar auto-scroll',
+                  icon: Icon(
+                    isAutoScrolling
+                        ? Icons.pause_circle_outline
+                        : Icons.play_circle_outline,
+                    color: Colors.white,
+                  ),
+                  onPressed: onToggleAutoScroll,
+                ),
               IconButton(
                 tooltip: 'Próximo capítulo',
                 icon: const Icon(Icons.skip_next, color: Colors.white),
@@ -982,69 +1699,154 @@ class _ChapterEndCard extends StatelessWidget {
 
 class _ExternalChapterView extends ConsumerWidget {
   final ChapterEntity chapter;
+  final String? errorMessage;
+  final List<ChapterEntity> translations;
+  final ValueChanged<ChapterEntity> onSelectTranslation;
+  final VoidCallback? onRetryResolve;
   final VoidCallback onOpenComments;
 
   const _ExternalChapterView({
     required this.chapter,
+    this.errorMessage,
+    this.translations = const [],
+    required this.onSelectTranslation,
+    this.onRetryResolve,
     required this.onOpenComments,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = chapter.externalUrl;
+    final otherTranslations = translations
+        .where((t) => t.coordinate != chapter.coordinate)
+        .toList(growable: false);
+
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.open_in_new, size: 40),
-                const SizedBox(height: 12),
-                Text(
-                  'Capítulo disponível em fonte oficial',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                SelectableText(
-                  url ?? '',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    if (url != null && url.isNotEmpty)
-                      FilledButton.icon(
-                        onPressed: () async {
-                          final ok = await ref.read(safeUrlLauncherProvider)(
-                            url,
-                          );
-                          if (!ok && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Não foi possível abrir a URL oficial.',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.open_in_new),
-                        label: const Text('Abrir no site oficial'),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.open_in_new, size: 40),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Capítulo disponível em fonte oficial',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Este capítulo não possui páginas hospedadas diretamente no NOSTR/MangaDex — a editora disponibiliza a leitura no link oficial abaixo.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (errorMessage != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
                       ),
-                    OutlinedButton.icon(
-                      onPressed: onOpenComments,
-                      icon: const Icon(Icons.forum_outlined),
-                      label: const Text('Abrir discussão do capítulo'),
                     ),
                   ],
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    url ?? '',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (url != null && url.isNotEmpty) ...[
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final ok = await ref.read(
+                              safeInAppUrlLauncherProvider,
+                            )(url);
+                            if (!ok && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Não foi possível abrir o leitor integrado.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.chrome_reader_mode_outlined),
+                          label: const Text('Ler no navegador integrado'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final ok = await ref.read(safeUrlLauncherProvider)(
+                              url,
+                            );
+                            if (!ok && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Não foi possível abrir a URL oficial.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.open_in_new),
+                          label: const Text('Abrir no site oficial'),
+                        ),
+                      ],
+                      if (onRetryResolve != null)
+                        OutlinedButton.icon(
+                          onPressed: onRetryResolve,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Buscar páginas'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: onOpenComments,
+                        icon: const Icon(Icons.forum_outlined),
+                        label: const Text('Abrir discussão do capítulo'),
+                      ),
+                    ],
+                  ),
+                  if (otherTranslations.isNotEmpty) ...[
+                    const Divider(height: 24),
+                    Text(
+                      'Tentar outro idioma deste capítulo:',
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final alt in otherTranslations)
+                          ActionChip(
+                            avatar: const Icon(Icons.translate, size: 15),
+                            label: Text(
+                              formatChapterLanguageBadge(alt.language),
+                            ),
+                            onPressed: () => onSelectTranslation(alt),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1087,7 +1889,9 @@ class _ChapterCommentsSheetState extends ConsumerState<_ChapterCommentsSheet> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Entre com sua conta NOSTR na aba Perfil para comentar.'),
+          content: Text(
+            'Entre com sua conta NOSTR na aba Perfil para comentar.',
+          ),
         ),
       );
       return;

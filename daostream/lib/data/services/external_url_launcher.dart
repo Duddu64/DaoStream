@@ -16,6 +16,26 @@ Future<bool> launchSafeExternalUrl(String rawUrl) async {
   return launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
+/// Abre uma URL externa em navegador integrado ao app (Custom Tabs / SFSafariViewController)
+/// quando suportado pela plataforma, com fallback seguro para o navegador padrão.
+Future<bool> launchSafeInAppUrl(String rawUrl) async {
+  final safeUrl = NostrUrlValidator.sanitizeHttpsUrl(rawUrl);
+  if (safeUrl == null) return false;
+  final uri = Uri.tryParse(safeUrl);
+  if (uri == null) return false;
+  try {
+    final opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+    if (opened) return true;
+  } catch (_) {
+    // Fallback para plataformas desktop sem Custom Tabs.
+  }
+  return launchUrl(uri, mode: LaunchMode.platformDefault);
+}
+
 final safeUrlLauncherProvider = Provider<SafeUrlLauncherFn>(
   (ref) => launchSafeExternalUrl,
+);
+
+final safeInAppUrlLauncherProvider = Provider<SafeUrlLauncherFn>(
+  (ref) => launchSafeInAppUrl,
 );

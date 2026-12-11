@@ -31,6 +31,7 @@ class ChapterMapper {
     String? externalUrl;
     String? spoilerWarning;
     DateTime? publishedAt;
+    final externalIds = <ExternalId>[];
     final pages = <MediaAsset>[];
 
     for (final tag in event.tags ?? const <List<String>>[]) {
@@ -76,6 +77,10 @@ class ChapterMapper {
         case 'r':
           externalUrl ??= NostrUrlValidator.sanitizeHttpsUrl(value);
           break;
+        case 'i':
+          final parsedExt = ExternalId.tryParse(value);
+          if (parsedExt != null) externalIds.add(parsedExt);
+          break;
         case 'imeta':
           final asset = ImetaParser.tryParseTag(tag);
           if (asset != null) pages.add(asset);
@@ -118,6 +123,7 @@ class ChapterMapper {
       groupName: groupName,
       groupPubKey: groupPubKey,
       externalUrl: externalUrl,
+      externalIds: List.unmodifiable(externalIds),
       pages: List.unmodifiable(pages),
       releaseNotes: (event.content ?? '').trim().isEmpty
           ? null
@@ -159,6 +165,7 @@ class ChapterMapper {
       if (chapter.externalUrl != null &&
           NostrUrlValidator.isSafeHttpsUrl(chapter.externalUrl))
         ['r', chapter.externalUrl!, 'official'],
+      for (final ext in chapter.externalIds) ['i', ext.toTagValue()],
       for (final page in chapter.pages) ImetaParser.toTag(page),
       if (chapter.spoilerWarning != null && chapter.spoilerWarning!.isNotEmpty)
         ['content-warning', chapter.spoilerWarning!],

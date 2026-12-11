@@ -57,3 +57,16 @@
 - [x] Identidade oficial do Bot Curador (`6c016bf48f3e70a631d38986bf6ee6dbdc6a519e08cecb84360456496cbd8b9d`), selo **Curadoria Oficial** em `WorkCard` e `WorkDetailScreen`, e chip de filtro **Curado** no Explorar (`CatalogScreen` + `CatalogController`)
 - [x] Agrupamento inteligente de capítulos bilíngues (`PT-BR` / `EN`) em `WorkDetailScreen` com chips de filtro de idioma + pílulas clicáveis por tradução, e navegação no mesmo idioma + seletor de idioma no topo do `ReaderScreen` (`chapter_grouping.dart`)
 - [x] Testes unitários e de widgets (`curated_catalog_and_bilingual_chapters_test.dart`, 86/86 passando + `flutter analyze` limpo)
+
+## Leitor estilo Kotatsu & Resolvedor Plugável de Páginas
+- [x] Motor `IChapterPageResolver` / `MangaDexChapterPageResolver` (`chapter_page_resolver.dart`): lê `imeta` nativo NOSTR/Blossom com custo zero, resolve capítulos MangaDex ao vivo via `/at-home/server/{id}` (Original vs Data Saver + cache TTL 10 min) e faz fallback automático no feed do MangaDex quando a obra tem `mangadex:<uuid>` mesmo que o evento aponte para link externo
+- [x] Fallback de navegador integrado no app (`LaunchMode.inAppBrowserView`) + seletor de idioma alternativo na tela externa
+- [x] Upgrade completo do `ReaderScreen` inspirado no **Kotatsu** (`reader_settings.dart` + `reader_screen.dart`): modos **Página Dupla (RTL/LTR)**, filtros de cor `ColorFilter.matrix` (**Brilho**, **Contraste**, **Escala de Cinza**, **Inverter Cores**, **Sépia**), **Margem lateral Webtoon**, **Auto-Scroll** com velocidade ajustável, **Atalhos de teclado**, **Barra discreta persistente** e **Lista rápida de capítulos** dentro do leitor
+- [x] Cobertura de testes (`kotatsu_reader_and_resolver_test.dart`, 89/89 passando + `flutter analyze` limpo)
+
+## Auto-Atualização In-App (GitHub Releases + Android FileProvider)
+- [x] Serviço `AppUpdateService` (`app_update_service.dart` + `app_update_platform_io.dart`) consultando `GitHub Releases` (`Duddu64/DaoStream`, configurável via `--dart-define=UPDATE_REPO` ou `UPDATE_MANIFEST_URL`), comparação SemVer, download em streaming com progresso e validação de integridade **SHA-256** (`SHA256SUMS.txt` / release body)
+- [x] Instalador nativo Android via `MethodChannel('app.daostream/updater')` + `FileProvider` (`MainActivity.kt`, `AndroidManifest.xml`, `file_paths.xml`) com verificação de permissão `REQUEST_INSTALL_PACKAGES` e leitura automática de `versionName`/`versionCode` do `PackageManager`
+- [x] UI de atualização: checagem silenciosa na inicialização + `UpdateAvailableBanner` no `AppShell`, `UpdateDialog` com changelog/progresso/SHA-256 e cartão **Atualizações do App** em `SettingsScreen`
+- [x] Workflow GitHub Actions `.github/workflows/release_android.yml` para build automático de APK + `SHA256SUMS.txt` + GitHub Release ao subir qualquer tag `v*`
+- [x] Testes unitários e de widgets (`app_update_service_test.dart`, 92/92 passando + `flutter analyze` limpo)

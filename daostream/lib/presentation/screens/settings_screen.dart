@@ -10,9 +10,11 @@ import '../../domain/entities/relay_status.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
+import '../controllers/update_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/relay_manager_sheet.dart';
+import '../widgets/update_dialog.dart';
 import 'theme_factory_screen.dart';
 
 /// Central de Configurações técnicas do DaoStream:
@@ -567,8 +569,124 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              _AppUpdatesCard(repoName: config.updateGithubRepo),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AppUpdatesCard extends ConsumerWidget {
+  final String repoName;
+
+  const _AppUpdatesCard({required this.repoName});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final updateState = ref.watch(appUpdateControllerProvider);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final statusText = switch (updateState.phase) {
+      AppUpdatePhase.checking => 'Verificando novas versões...',
+      AppUpdatePhase.available =>
+        'Nova versão ${updateState.release?.version.display ?? ''} disponível!',
+      AppUpdatePhase.downloading => 'Baixando atualização...',
+      AppUpdatePhase.readyToInstall => 'Atualização baixada e pronta para instalar.',
+      AppUpdatePhase.permissionRequired =>
+        'Autorize "Instalar apps desconhecidos" para concluir.',
+      AppUpdatePhase.upToDate => 'Você já está na versão mais recente.',
+      AppUpdatePhase.error =>
+        updateState.errorMessage ?? 'Erro ao verificar atualizações.',
+      AppUpdatePhase.idle => 'Canal de releases: github.com/$repoName',
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.system_update_rounded, color: cs.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Atualizações do App',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(updateState.installedVersion.display),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              statusText,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: updateState.phase == AppUpdatePhase.available
+                    ? cs.primary
+                    : updateState.phase == AppUpdatePhase.error
+                    ? cs.error
+                    : cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: updateState.isBusy
+                      ? null
+                      : () async {
+                          await ref
+                              .read(appUpdateControllerProvider.notifier)
+                              .checkForUpdates(silent: false);
+                          if (!context.mounted) return;
+                          final latest = ref.read(appUpdateControllerProvider);
+                          if (latest.phase == AppUpdatePhase.available &&
+                              latest.release != null) {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (_) => const UpdateDialog(),
+                            );
+                          }
+                        },
+                  icon: updateState.phase == AppUpdatePhase.checking
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 16),
+                  label: const Text('Verificar atualizações'),
+                ),
+                if (updateState.release != null &&
+                    (updateState.phase == AppUpdatePhase.available ||
+                        updateState.phase == AppUpdatePhase.readyToInstall ||
+                        updateState.phase == AppUpdatePhase.permissionRequired))
+                  FilledButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const UpdateDialog(),
+                    ),
+                    icon: const Icon(Icons.download_rounded, size: 16),
+                    label: Text(
+                      'Baixar ${updateState.release!.version.display}',
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

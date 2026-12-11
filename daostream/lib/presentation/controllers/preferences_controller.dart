@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/datasources/app_preferences_store.dart';
 import '../../data/datasources/cache_persistence.dart';
 import '../theme/app_theme.dart';
+import '../theme/reader_settings.dart';
 import '../theme/theme_factory.dart';
 
 final appPreferencesPersistenceProvider = Provider<ICachePersistence>(
@@ -68,6 +69,9 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
 
   Future<void> setReaderTapZoneMode(String mode) =>
       _update(state.copyWith(readerTapZoneMode: mode));
+
+  Future<void> setReaderExtra(ReaderExtraPreferences extra) =>
+      _update(state.copyWith(readerExtra: extra));
 
   Future<void> _update(AppPreferencesData next) async {
     if (next == state) return;
