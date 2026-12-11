@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/nostr/nostr_kinds.dart';
 import '../../core/performance/image_memory_tuning.dart';
 import '../../domain/entities/work.dart';
 
@@ -65,28 +66,61 @@ class WorkCard extends StatelessWidget {
                 ),
               ),
             ),
-            // Selo de tipo (MANGA / MANHUA / MANHWA / WEBTOON)
+            // Selo de tipo (MANGA / MANHUA / MANHWA / WEBTOON) + selo Curadoria Oficial
             Positioned(
               top: 8,
               left: 8,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F1115).withValues(alpha: 0.80),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F1115).withValues(alpha: 0.80),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    child: Text(
+                      work.workType.name.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: const Color(0xFFE2E8F0),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
                   ),
-                ),
-                child: Text(
-                  work.workType.name.toUpperCase(),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: const Color(0xFFE2E8F0),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
-                ),
+                  if (DaoStreamCurators.isOfficialCurator(
+                    work.creatorPubKey,
+                  )) ...[
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Curadoria Oficial DaoStream',
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F1115).withValues(alpha: 0.84),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.65,
+                            ),
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.verified_rounded,
+                          size: 13,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             // Badge de progresso (Cap. X) no topo direito

@@ -51,3 +51,9 @@
 - [x] Camada raiz de plano de fundo otimizada (`ThemeWallpaperBackdrop` em único `RepaintBoundary` + `ResizeImage` `cacheWidth`, suporte a gradientes leves, galeria local e URL `https://`, controles de escurecimento e transparência de cards, preservando fundo sólido no `ReaderScreen`)
 - [x] Wireframe estilo Instagram: barra de 5 destinos (`Feed`, `Explorar`, `Criar +` modal central, `Biblioteca`, `Perfil`), faixa horizontal de Stories no `FeedScreen`, grade densa de 3 colunas no `CatalogScreen` e `ProfileScreen` editorial com configurações técnicas movidas para `SettingsScreen`
 - [x] Cobertura de testes unitários e de widgets (`theme_factory_and_wireframe_test.dart`, 83/83 passando + `flutter analyze` limpo)
+
+## Integração com Bot Curador Oficial & Capítulos Bilíngues
+- [x] Relays híbridos atualizados em `NostrRelayConfig.defaultRelays` (`wss://relay.primal.net` em 1º lugar + `wss://nos.lol` + `wss://nostr.mom`, com override `--dart-define=NOSTR_RELAYS=wss://relay.daostream.app,...` pronto para o strfry dedicado)
+- [x] Identidade oficial do Bot Curador (`6c016bf48f3e70a631d38986bf6ee6dbdc6a519e08cecb84360456496cbd8b9d`), selo **Curadoria Oficial** em `WorkCard` e `WorkDetailScreen`, e chip de filtro **Curado** no Explorar (`CatalogScreen` + `CatalogController`)
+- [x] Agrupamento inteligente de capítulos bilíngues (`PT-BR` / `EN`) em `WorkDetailScreen` com chips de filtro de idioma + pílulas clicáveis por tradução, e navegação no mesmo idioma + seletor de idioma no topo do `ReaderScreen` (`chapter_grouping.dart`)
+- [x] Testes unitários e de widgets (`curated_catalog_and_bilingual_chapters_test.dart`, 86/86 passando + `flutter analyze` limpo)

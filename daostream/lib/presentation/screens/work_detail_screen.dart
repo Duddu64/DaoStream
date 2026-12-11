@@ -14,6 +14,7 @@ import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/work_detail_controller.dart';
+import '../utils/chapter_grouping.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/spoiler_shield.dart';
 import 'publish_chapter_screen.dart';
@@ -156,7 +157,12 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
           }
         }
       }
-      resumeChapter ??= chapters.first;
+      if (resumeChapter == null) {
+        final grouped = groupChaptersByNumber(chapters);
+        resumeChapter = grouped.isNotEmpty
+            ? grouped.first.preferredTranslation()
+            : chapters.first;
+      }
     }
 
     final reviews = reviewsAsync.value ?? const <ReviewEntity>[];
@@ -308,6 +314,26 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
                                   spacing: 6,
                                   runSpacing: 4,
                                   children: [
+                                    if (DaoStreamCurators.isOfficialCurator(
+                                      work.creatorPubKey,
+                                    ))
+                                      Chip(
+                                        avatar: Icon(
+                                          Icons.verified_rounded,
+                                          size: 16,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                        label: const Text('Curadoria Oficial'),
+                                        backgroundColor: theme
+                                            .colorScheme
+                                            .primaryContainer
+                                            .withValues(alpha: 0.72),
+                                        side: BorderSide(
+                                          color: theme.colorScheme.primary
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
                                     Chip(
                                       label: Text(
                                         work.workType.name.toUpperCase(),
@@ -492,7 +518,7 @@ class _WorkTabBarDelegate extends SliverPersistentHeaderDelegate {
       backgroundColor != oldDelegate.backgroundColor;
 }
 
-class _ChaptersTab extends StatelessWidget {
+class _ChaptersTab extends StatefulWidget {
   final WorkEntity work;
   final AsyncValue<List<ChapterEntity>> chaptersAsync;
   final Set<String> readChapters;
@@ -508,7 +534,34 @@ class _ChaptersTab extends StatelessWidget {
   });
 
   @override
+  State<_ChaptersTab> createState() => _ChaptersTabState();
+}
+
+class _ChaptersTabState extends State<_ChaptersTab> {
+  /// `null` = Todos os idiomas (agrupados por capítulo com pílulas clicáveis).
+  String? _selectedLangKey;
+
+  void _openChapter(
+    BuildContext context,
+    ChapterEntity chapter,
+    List<ChapterEntity> allChapters,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReaderScreen(
+          work: widget.work,
+          chapter: chapter,
+          allChapters: allChapters,
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
     return Column(
       children: [
         Padding(
@@ -519,7 +572,7 @@ class _ChaptersTab extends StatelessWidget {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => PublishChapterScreen(work: work),
+                    builder: (_) => PublishChapterScreen(work: widget.work),
                   ),
                 );
               },
@@ -529,7 +582,7 @@ class _ChaptersTab extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: chaptersAsync.when(
+          child: widget.chaptersAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (err, _) =>
                 Center(child: Text('Erro ao carregar capítulos: $err')),
@@ -545,82 +598,209 @@ class _ChaptersTab extends StatelessWidget {
                 );
               }
 
-              return ListView.separated(
-                padding: const EdgeInsets.all(12),
-                itemCount: chapters.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final chapter = chapters[index];
-                  final isRead = readChapters.contains(chapter.chapterNumberRaw);
-                  final sourceLabel = switch (chapter.sourceType) {
-                    ChapterSourceType.creatorOriginal => 'Original',
-                    ChapterSourceType.officialLink => 'Oficial',
-                    ChapterSourceType.communityScanlation => 'Scan',
-                  };
+              final availableLangs = extractAvailableChapterLanguages(chapters);
+              final activeLang =
+                  _selectedLangKey != null &&
+                      availableLangs.contains(_selectedLangKey)
+                  ? _selectedLangKey
+                  : null;
+              final groups = groupChaptersByNumber(
+                chapters,
+                filterLangKey: activeLang,
+              );
 
-                  final isPublisher =
-                      currentUserPubKey != null &&
-                      currentUserPubKey ==
-                          chapter.publisherPubKey.toLowerCase();
-
-                  return Card(
-                    child: ListTile(
-                      leading: Icon(
-                        isRead ? Icons.check_circle : Icons.menu_book_outlined,
-                      ),
-                      title: Text(
-                        'Cap. ${chapter.chapterNumberRaw} — ${chapter.title}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${chapter.language} • $sourceLabel${chapter.groupName != null ? ' • ${chapter.groupName}' : ''}',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+              return Column(
+                children: [
+                  if (availableLangs.length > 1)
+                    SizedBox(
+                      height: 44,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
                         children: [
-                          if (chapter.isExternalOnly &&
-                              chapter.externalUrl != null)
-                            IconButton(
-                              tooltip: 'Abrir link oficial',
-                              icon: const Icon(Icons.open_in_new, size: 18),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () =>
-                                  onOpenExternalUrl(chapter.externalUrl!),
+                          ChoiceChip(
+                            label: Text('Todos (${groupChaptersByNumber(chapters).length})'),
+                            selected: activeLang == null,
+                            onSelected: (_) =>
+                                setState(() => _selectedLangKey = null),
+                          ),
+                          const SizedBox(width: 6),
+                          for (final langKey in availableLangs) ...[
+                            ChoiceChip(
+                              avatar: const Icon(Icons.translate, size: 15),
+                              label: Text(
+                                '${formatChapterLanguageBadge(langKey)} '
+                                '(${groupChaptersByNumber(chapters, filterLangKey: langKey).length})',
+                              ),
+                              selected: activeLang == langKey,
+                              onSelected: (_) =>
+                                  setState(() => _selectedLangKey = langKey),
                             ),
-                          if (isPublisher)
-                            IconButton(
-                              tooltip: 'Editar capítulo (kind 35002)',
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => PublishChapterScreen(
-                                      work: work,
-                                      existingChapter: chapter,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          const Icon(Icons.chevron_right),
+                            const SizedBox(width: 6),
+                          ],
                         ],
                       ),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ReaderScreen(
-                              work: work,
-                              chapter: chapter,
-                              allChapters: chapters,
+                    ),
+                  Expanded(
+                    child: ListView.separated(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: groups.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final group = groups[index];
+                        final chapter = group.preferredTranslation(
+                          preferredLangKey: activeLang,
+                        );
+                        final isRead = widget.readChapters.contains(
+                          group.chapterNumberRaw,
+                        );
+                        final sourceLabel = switch (chapter.sourceType) {
+                          ChapterSourceType.creatorOriginal => 'Original',
+                          ChapterSourceType.officialLink => 'Oficial',
+                          ChapterSourceType.communityScanlation => 'Scan',
+                        };
+
+                        final isPublisher =
+                            widget.currentUserPubKey != null &&
+                            widget.currentUserPubKey ==
+                                chapter.publisherPubKey.toLowerCase();
+
+                        return Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () =>
+                                _openChapter(context, chapter, chapters),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        isRead
+                                            ? Icons.check_circle
+                                            : Icons.menu_book_outlined,
+                                        color: isRead
+                                            ? cs.primary
+                                            : cs.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Cap. ${chapter.chapterNumberRaw} — ${chapter.title}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${chapter.language} • $sourceLabel${chapter.groupName != null ? ' • ${chapter.groupName}' : ''}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: cs.onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (chapter.isExternalOnly &&
+                                          chapter.externalUrl != null)
+                                        IconButton(
+                                          tooltip: 'Abrir link oficial',
+                                          icon: const Icon(
+                                            Icons.open_in_new,
+                                            size: 18,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () =>
+                                              widget.onOpenExternalUrl(
+                                                chapter.externalUrl!,
+                                              ),
+                                        ),
+                                      if (isPublisher)
+                                        IconButton(
+                                          tooltip:
+                                              'Editar capítulo (kind 35002)',
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () {
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    PublishChapterScreen(
+                                                      work: widget.work,
+                                                      existingChapter: chapter,
+                                                    ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      const Icon(Icons.chevron_right),
+                                    ],
+                                  ),
+                                  if (group.isMultilingual) ...[
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final variant
+                                            in group.translations)
+                                          ActionChip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            avatar: Icon(
+                                              Icons.translate,
+                                              size: 14,
+                                              color:
+                                                  variant.coordinate ==
+                                                      chapter.coordinate
+                                                  ? cs.primary
+                                                  : cs.onSurfaceVariant,
+                                            ),
+                                            label: Text(
+                                              formatChapterLanguageBadge(
+                                                variant.language,
+                                              ),
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                            ),
+                                            onPressed: () => _openChapter(
+                                              context,
+                                              variant,
+                                              chapters,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
                           ),
                         );
                       },
                     ),
-                  );
-                },
+                  ),
+                ],
               );
             },
           ),

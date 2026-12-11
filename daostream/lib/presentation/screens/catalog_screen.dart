@@ -168,6 +168,21 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
+                FilterChip(
+                  avatar: Icon(
+                    Icons.verified_rounded,
+                    size: 16,
+                    color: filter.curatedOnly
+                        ? Theme.of(context).colorScheme.onPrimaryContainer
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  label: const Text('Curado'),
+                  selected: filter.curatedOnly,
+                  onSelected: (selected) => ref
+                      .read(catalogFilterProvider.notifier)
+                      .setCuratedOnly(selected),
+                ),
+                const SizedBox(width: 6),
                 ChoiceChip(
                   label: const Text('Todos'),
                   selected: filter.workType == null,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/nostr/nostr_kinds.dart';
 import '../../core/providers/network.dart';
 import '../../domain/entities/work.dart';
 import 'preferences_controller.dart';
@@ -12,6 +13,7 @@ class CatalogFilterState {
   final String? genreSlug;
   final WorkStatus? status;
   final bool includeNsfw;
+  final bool curatedOnly;
 
   const CatalogFilterState({
     this.query = '',
@@ -19,13 +21,15 @@ class CatalogFilterState {
     this.genreSlug,
     this.status,
     this.includeNsfw = false,
+    this.curatedOnly = false,
   });
 
   bool get hasActiveFilters =>
       query.trim().isNotEmpty ||
       workType != null ||
       genreSlug != null ||
-      status != null;
+      status != null ||
+      curatedOnly;
 
   CatalogFilterState copyWith({
     String? query,
@@ -36,6 +40,7 @@ class CatalogFilterState {
     WorkStatus? status,
     bool clearStatus = false,
     bool? includeNsfw,
+    bool? curatedOnly,
   }) {
     return CatalogFilterState(
       query: query ?? this.query,
@@ -43,6 +48,7 @@ class CatalogFilterState {
       genreSlug: clearGenreSlug ? null : (genreSlug ?? this.genreSlug),
       status: clearStatus ? null : (status ?? this.status),
       includeNsfw: includeNsfw ?? this.includeNsfw,
+      curatedOnly: curatedOnly ?? this.curatedOnly,
     );
   }
 }
@@ -72,7 +78,12 @@ class CatalogFilterNotifier extends Notifier<CatalogFilterState> {
 
   void setIncludeNsfw(bool value) => state = state.copyWith(includeNsfw: value);
 
-  void clearAll() => state = const CatalogFilterState();
+  void setCuratedOnly(bool value) => state = state.copyWith(curatedOnly: value);
+
+  void toggleCuratedOnly() =>
+      state = state.copyWith(curatedOnly: !state.curatedOnly);
+
+  void clearAll() => state = CatalogFilterState(includeNsfw: state.includeNsfw);
 }
 
 final catalogFilterProvider =
@@ -287,6 +298,10 @@ final filteredCatalogWorksProvider =
             .where((work) {
               if (!filter.includeNsfw &&
                   work.contentRating == ContentRating.nsfw) {
+                return false;
+              }
+              if (filter.curatedOnly &&
+                  !DaoStreamCurators.isOfficialCurator(work.creatorPubKey)) {
                 return false;
               }
               if (filter.workType != null && work.workType != filter.workType) {

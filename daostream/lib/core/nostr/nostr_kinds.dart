@@ -49,13 +49,52 @@ abstract final class DaoStreamSchemas {
   static const String progressV1 = 'daostream.progress.v1';
 }
 
+abstract final class DaoStreamCurators {
+  static const String _envCurators = String.fromEnvironment(
+    'DAOSTREAM_CURATOR_PUBKEYS',
+  );
+
+  /// Bot Curador oficial do DaoStream
+  /// (`npub1dsqkhay08ec2vvwn3xrt7mhxm0wx55v7pr8vhppkq3tyjm9a3wws28ujt9`).
+  static const String officialBotPubKeyHex =
+      '6c016bf48f3e70a631d38986bf6ee6dbdc6a519e08cecb84360456496cbd8b9d';
+
+  static const Set<String> defaultCuratorPubKeys = <String>{
+    officialBotPubKeyHex,
+  };
+
+  static Set<String> resolveTrustedCurators({String? overrideCsv}) {
+    final raw = overrideCsv ?? _envCurators;
+    if (raw.trim().isEmpty) {
+      return defaultCuratorPubKeys;
+    }
+
+    final parsed = raw
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.length == 64 && RegExp(r'^[0-9a-f]{64}$').hasMatch(e))
+        .toSet();
+
+    return parsed.isEmpty ? defaultCuratorPubKeys : Set.unmodifiable(parsed);
+  }
+
+  static bool isOfficialCurator(String pubKeyHex) {
+    final normalized = pubKeyHex.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    return resolveTrustedCurators().contains(normalized);
+  }
+}
+
 abstract final class NostrRelayConfig {
   static const String _envRelays = String.fromEnvironment('NOSTR_RELAYS');
 
+  /// Lista híbrida padrão com `wss://relay.primal.net` em 1º lugar
+  /// (onde 100% do catálogo curado 35001/35002 já está publicado).
+  /// Pode ser sobrescrita via `--dart-define=NOSTR_RELAYS=wss://relay.daostream.app,...`.
   static const List<String> defaultRelays = <String>[
-    'wss://relay.damus.io',
-    'wss://nos.lol',
     'wss://relay.primal.net',
+    'wss://nos.lol',
+    'wss://nostr.mom',
   ];
 
   static List<String> resolveBootstrapRelays() {

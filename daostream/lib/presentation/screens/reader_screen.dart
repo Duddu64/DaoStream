@@ -11,6 +11,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/work_detail_controller.dart';
+import '../utils/chapter_grouping.dart';
 import '../widgets/spoiler_shield.dart';
 
 enum ReaderViewMode {
@@ -304,23 +305,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   ChapterEntity? _adjacentChapter(int delta) {
-    if (widget.allChapters.isEmpty) return null;
-    final idx = widget.allChapters.indexWhere(
-      (c) => c.coordinate == widget.chapter.coordinate,
+    return findAdjacentChapterForLanguage(
+      widget.allChapters,
+      widget.chapter,
+      delta,
     );
-    if (idx < 0) return null;
-    final nextIdx = idx + delta;
-    if (nextIdx < 0 || nextIdx >= widget.allChapters.length) return null;
-    return widget.allChapters[nextIdx];
   }
 
-  void _openChapter(ChapterEntity target) {
+  void _openChapter(ChapterEntity target, {int initialPage = 0}) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
           work: widget.work,
           chapter: target,
           allChapters: widget.allChapters,
+          initialPage: initialPage,
         ),
       ),
     );
@@ -449,6 +448,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final bgColor = _amoledBackground ? Colors.black : const Color(0xFF16161C);
     final prevChapter = _adjacentChapter(-1);
     final nextChapter = _adjacentChapter(1);
+    final translations = findAlternativeTranslations(
+      widget.allChapters,
+      widget.chapter,
+    );
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -490,7 +493,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               child: _ReaderTopBar(
                 title: widget.work.title,
                 subtitle:
-                    'Cap. ${widget.chapter.chapterNumberRaw} • ${_mode.label}',
+                    'Cap. ${widget.chapter.chapterNumberRaw} • ${formatChapterLanguageBadge(widget.chapter.language)} • ${_mode.label}',
+                currentChapter: widget.chapter,
+                translations: translations,
+                onSelectTranslation: (alt) {
+                  if (alt.coordinate == widget.chapter.coordinate) return;
+                  _openChapter(alt, initialPage: _currentPage);
+                },
                 onBack: () => Navigator.of(context).pop(),
                 onOpenSettings: _openSettingsSheet,
                 onOpenComments: _openChapterCommentsSheet,
@@ -723,6 +732,9 @@ class _ResilientPageImageState extends ConsumerState<_ResilientPageImage> {
 class _ReaderTopBar extends StatelessWidget {
   final String title;
   final String subtitle;
+  final ChapterEntity currentChapter;
+  final List<ChapterEntity> translations;
+  final ValueChanged<ChapterEntity> onSelectTranslation;
   final VoidCallback onBack;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenComments;
@@ -730,6 +742,9 @@ class _ReaderTopBar extends StatelessWidget {
   const _ReaderTopBar({
     required this.title,
     required this.subtitle,
+    required this.currentChapter,
+    required this.translations,
+    required this.onSelectTranslation,
     required this.onBack,
     required this.onOpenSettings,
     required this.onOpenComments,
@@ -776,6 +791,62 @@ class _ReaderTopBar extends StatelessWidget {
                   ],
                 ),
               ),
+              if (translations.length > 1)
+                PopupMenuButton<ChapterEntity>(
+                  tooltip: 'Trocar idioma do capítulo',
+                  onSelected: onSelectTranslation,
+                  itemBuilder: (_) => [
+                    for (final variant in translations)
+                      PopupMenuItem<ChapterEntity>(
+                        value: variant,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              variant.coordinate == currentChapter.coordinate
+                                  ? Icons.check_circle
+                                  : Icons.translate,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${formatChapterLanguageBadge(variant.language)}'
+                              '${variant.groupName != null ? ' • ${variant.groupName}' : ''}',
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.translate,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          formatChapterLanguageBadge(currentChapter.language),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Discussão do capítulo',
                 icon: const Icon(Icons.forum_outlined, color: Colors.white),
