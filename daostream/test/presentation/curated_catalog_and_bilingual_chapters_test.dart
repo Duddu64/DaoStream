@@ -1,3 +1,4 @@
+import 'package:daostream/core/config/app_config.dart';
 import 'package:daostream/core/nostr/nostr_kinds.dart';
 import 'package:daostream/core/nostr/nostr_parsers.dart';
 import 'package:daostream/core/providers/network.dart';
@@ -266,11 +267,16 @@ class _SignedOutAuth extends AuthController {
 }
 
 void main() {
-  test('Default relays prioritize relay.primal.net and recognize official bot curator', () {
+  test('Default hybrid relays & Blossom servers prioritize private DaoStream stack and recognize official bot curator', () {
     expect(NostrRelayConfig.defaultRelays, const [
+      'wss://relay.daostream.app',
       'wss://relay.primal.net',
       'wss://nos.lol',
-      'wss://nostr.mom',
+    ]);
+    expect(AppConfig.defaultBlossomServers, const [
+      'https://blossom.daostream.app',
+      'https://blossom.primal.net',
+      'https://cdn.satellite.earth',
     ]);
     expect(
       DaoStreamCurators.isOfficialCurator(

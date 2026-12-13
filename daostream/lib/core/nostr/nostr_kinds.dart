@@ -90,13 +90,13 @@ abstract final class DaoStreamCurators {
 abstract final class NostrRelayConfig {
   static const String _envRelays = String.fromEnvironment('NOSTR_RELAYS');
 
-  /// Lista híbrida padrão com `wss://relay.primal.net` em 1º lugar
-  /// (onde 100% do catálogo curado 35001/35002 já está publicado).
-  /// Pode ser sobrescrita via `--dart-define=NOSTR_RELAYS=wss://relay.daostream.app,...`.
+  /// Lista híbrida padrão com a infraestrutura privada do DaoStream em 1º lugar
+  /// (`wss://relay.daostream.app`) + fallback público durante a migração.
+  /// Pode ser sobrescrita via `--dart-define=NOSTR_RELAYS=wss://...`.
   static const List<String> defaultRelays = <String>[
+    'wss://relay.daostream.app',
     'wss://relay.primal.net',
     'wss://nos.lol',
-    'wss://nostr.mom',
   ];
 
   static List<String> resolveBootstrapRelays() {

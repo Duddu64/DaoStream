@@ -31,7 +31,11 @@ class AppConfig {
     'UPDATE_MANIFEST_URL',
   );
 
+  /// Servidores Blossom padrão em modo híbrido: servidor privado do DaoStream
+  /// em 1º lugar (leitura prioritária) + fallbacks públicos (garantindo upload
+  /// de usuários comuns enquanto o Blossom privado estiver restrito ao bot).
   static const List<String> defaultBlossomServers = <String>[
+    'https://blossom.daostream.app',
     'https://blossom.primal.net',
     'https://cdn.satellite.earth',
   ];
