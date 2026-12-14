@@ -12,6 +12,7 @@ class AppPreferencesData {
   final double readerNightDimOpacity;
   final String? preferredReaderMode; // null = automático pela obra
   final String readerTapZoneMode; // 'standard' | 'inverted' | 'disabled'
+  final String? localeCode; // null = sistema, 'pt' | 'en'
   final DaoThemeConfig themeConfig;
   final ReaderExtraPreferences readerExtra;
 
@@ -22,6 +23,7 @@ class AppPreferencesData {
     this.readerNightDimOpacity = 0.0,
     this.preferredReaderMode,
     this.readerTapZoneMode = 'standard',
+    this.localeCode,
     this.themeConfig = const DaoThemeConfig(),
     this.readerExtra = const ReaderExtraPreferences(),
   });
@@ -34,6 +36,8 @@ class AppPreferencesData {
     String? preferredReaderMode,
     bool clearPreferredReaderMode = false,
     String? readerTapZoneMode,
+    String? localeCode,
+    bool clearLocaleCode = false,
     DaoThemeConfig? themeConfig,
     ReaderExtraPreferences? readerExtra,
   }) {
@@ -49,19 +53,21 @@ class AppPreferencesData {
           ? null
           : (preferredReaderMode ?? this.preferredReaderMode),
       readerTapZoneMode: readerTapZoneMode ?? this.readerTapZoneMode,
+      localeCode: clearLocaleCode ? null : (localeCode ?? this.localeCode),
       themeConfig: nextThemeConfig,
       readerExtra: readerExtra ?? this.readerExtra,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'v': 3,
+    'v': 4,
     'themeModeName': themeModeName,
     'includeNsfw': includeNsfw,
     'readerAmoledBackground': readerAmoledBackground,
     'readerNightDimOpacity': readerNightDimOpacity,
     'preferredReaderMode': ?preferredReaderMode,
     'readerTapZoneMode': readerTapZoneMode,
+    'localeCode': ?localeCode,
     'themeConfig': themeConfig.toJson(),
     'readerExtra': readerExtra.toJson(),
   };
@@ -71,6 +77,7 @@ class AppPreferencesData {
     final dim = dimRaw is num ? dimRaw.toDouble().clamp(0.0, 0.6) : 0.0;
     final readerMode = json['preferredReaderMode'];
     final tapZoneMode = json['readerTapZoneMode'];
+    final rawLocale = json['localeCode'];
     final modeName = json['themeModeName'] is String
         ? json['themeModeName'] as String
         : 'dark';
@@ -94,6 +101,9 @@ class AppPreferencesData {
       readerTapZoneMode: tapZoneMode is String && tapZoneMode.isNotEmpty
           ? tapZoneMode
           : 'standard',
+      localeCode: rawLocale is String && rawLocale.isNotEmpty
+          ? rawLocale
+          : null,
       themeConfig: parsedTheme,
       readerExtra: parsedExtra,
     );
@@ -109,6 +119,7 @@ class AppPreferencesData {
           readerNightDimOpacity == other.readerNightDimOpacity &&
           preferredReaderMode == other.preferredReaderMode &&
           readerTapZoneMode == other.readerTapZoneMode &&
+          localeCode == other.localeCode &&
           themeConfig == other.themeConfig &&
           readerExtra == other.readerExtra;
 
@@ -120,6 +131,7 @@ class AppPreferencesData {
     readerNightDimOpacity,
     preferredReaderMode,
     readerTapZoneMode,
+    localeCode,
     themeConfig,
     readerExtra,
   );

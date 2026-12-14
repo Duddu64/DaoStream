@@ -19,6 +19,16 @@ final offlineDownloadHttpClientProvider = Provider<http.Client>(
   (ref) => http.Client(),
 );
 
+/// Pausa gentil entre páginas baixadas para evitar rate-limit (ex.: MangaDex At-Home).
+final offlineDownloadPageDelayProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 250),
+);
+
+/// Atraso base de backoff exponencial em HTTP 429 / 503 durante downloads offline.
+final offlineDownloadRetryDelayProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 800),
+);
+
 enum OfflineDownloadStatus { queued, resolving, downloading, failed }
 
 class OfflineDownloadJob {
@@ -348,6 +358,11 @@ class OfflineDownloadController extends Notifier<OfflineDownloadsState> {
         if (!_disposed && !_cancelledKeys.contains(key)) {
           _updateJob(key, (j) => j.copyWith(completedPages: i + 1));
         }
+
+        final pageDelay = ref.read(offlineDownloadPageDelayProvider);
+        if (pageDelay > Duration.zero && i + 1 < pages.length) {
+          await Future<void>.delayed(pageDelay);
+        }
       }
 
       if (_disposed || _cancelledKeys.contains(key)) {
@@ -402,18 +417,44 @@ class OfflineDownloadController extends Notifier<OfflineDownloadsState> {
     http.Client client,
     List<String> candidates,
   ) async {
+    final logger = ref.read(appLoggerProvider);
+    final baseBackoff = ref.read(offlineDownloadRetryDelayProvider);
+
     for (final rawUrl in candidates) {
       final uri = Uri.tryParse(rawUrl);
       if (uri == null || uri.scheme != 'https') continue;
-      try {
-        final res = await client
-            .get(uri, headers: const {'User-Agent': 'DaoStream/Offline'})
-            .timeout(const Duration(seconds: 20));
-        if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-          return res.bodyBytes;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final res = await client
+              .get(uri, headers: const {'User-Agent': 'DaoStream/Offline'})
+              .timeout(const Duration(seconds: 20));
+          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            return res.bodyBytes;
+          }
+          if ((res.statusCode == 429 || res.statusCode == 503) && attempt < 2) {
+            final retrySec = int.tryParse(res.headers['retry-after'] ?? '');
+            final delay = retrySec != null && retrySec > 0
+                ? Duration(seconds: retrySec.clamp(1, 15))
+                : baseBackoff * (1 << attempt);
+            logger.warning(
+              'OfflineDownload',
+              'HTTP ${res.statusCode} em ${uri.host}; backoff ${delay.inMilliseconds}ms',
+            );
+            if (delay > Duration.zero) {
+              await Future<void>.delayed(delay);
+            }
+            continue;
+          }
+          break;
+        } catch (e) {
+          logger.warning(
+            'OfflineDownload',
+            'Erro ao baixar página (${uri.host}, tentativa ${attempt + 1}): $e',
+          );
+          if (attempt < 2 && baseBackoff > Duration.zero) {
+            await Future<void>.delayed(baseBackoff * (1 << attempt));
+          }
         }
-      } catch (_) {
-        // Tenta próximo mirror / fallback.
       }
     }
     return null;

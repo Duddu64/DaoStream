@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/services/offline_chapter_storage.dart';
+import '../../l10n/l10n.dart';
 import '../controllers/offline_download_controller.dart';
 import '../utils/chapter_grouping.dart';
 import 'reader_screen.dart';
@@ -39,7 +40,7 @@ class DownloadsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Downloads Offline'),
+        title: Text(context.l10n.downloadsTitle),
         actions: [
           if (downloads.totalDownloadedChapters > 0)
             IconButton(

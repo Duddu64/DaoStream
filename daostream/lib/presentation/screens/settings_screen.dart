@@ -7,6 +7,7 @@ import '../../core/providers/network.dart';
 import '../../data/services/nip07_web_signer.dart';
 import '../../data/services/nip55_android_signer.dart';
 import '../../domain/entities/relay_status.dart';
+import '../../l10n/l10n.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
@@ -15,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/relay_manager_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'diagnostics_screen.dart';
 import 'downloads_screen.dart';
 import 'theme_factory_screen.dart';
 
@@ -194,9 +196,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const RelayTelemetrySnapshot();
 
     final cacheKb = (_cacheSizeBytes / 1024).toStringAsFixed(1);
+    final l10n = context.l10n;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Configurações')),
+      appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -409,7 +412,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Tema e Aparência',
+                              l10n.settingsThemeAppearance,
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
@@ -426,7 +429,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               themeConfig.icons.themeFactory,
                               size: 16,
                             ),
-                            label: const Text('Theme Factory'),
+                            label: Text(l10n.createThemeTitle),
                           ),
                         ],
                       ),
@@ -445,14 +448,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         }).toList(),
                       ),
                       const Divider(height: 20),
+                      Text(
+                        l10n.settingsLanguageTitle,
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: Text(l10n.settingsLanguageSystem),
+                            selected: prefs.localeCode == null,
+                            onSelected: (_) => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setLocaleCode(null),
+                          ),
+                          ChoiceChip(
+                            label: Text(l10n.settingsLanguagePt),
+                            selected: prefs.localeCode == 'pt',
+                            onSelected: (_) => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setLocaleCode('pt'),
+                          ),
+                          ChoiceChip(
+                            label: Text(l10n.settingsLanguageEn),
+                            selected: prefs.localeCode == 'en',
+                            onSelected: (_) => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setLocaleCode('en'),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Exibir obras sensíveis / NSFW no catálogo',
-                        ),
-                        subtitle: const Text(
-                          'Preferência salva localmente entre sessões.',
-                        ),
+                        title: Text(l10n.settingsIncludeNsfwTitle),
+                        subtitle: Text(l10n.settingsIncludeNsfwSubtitle),
                         value: prefs.includeNsfw,
                         onChanged: (v) => ref
                             .read(appPreferencesProvider.notifier)
@@ -473,7 +505,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Saúde de Relays & Observabilidade',
+                              l10n.settingsRelaysHealthTitle,
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
@@ -516,17 +548,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           metrics: telemetry.relays[relayUrl],
                         ),
                       const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          showModalBottomSheet<bool>(
-                            context: context,
-                            isScrollControlled: true,
-                            showDragHandle: true,
-                            builder: (_) => const RelayManagerSheet(),
-                          );
-                        },
-                        icon: const Icon(Icons.hub_outlined, size: 16),
-                        label: const Text('Gerenciar meus relays (NIP-65)'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              showModalBottomSheet<bool>(
+                                context: context,
+                                isScrollControlled: true,
+                                showDragHandle: true,
+                                builder: (_) => const RelayManagerSheet(),
+                              );
+                            },
+                            icon: const Icon(Icons.hub_outlined, size: 16),
+                            label: Text(l10n.settingsManageRelays),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const DiagnosticsScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.monitor_heart_outlined,
+                              size: 16,
+                            ),
+                            label: Text(l10n.settingsDiagnosticsButton),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -540,7 +592,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Cache Local & Desempenho',
+                        l10n.settingsCachePerformanceTitle,
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
@@ -557,7 +609,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           OutlinedButton.icon(
                             onPressed: _flushCache,
                             icon: const Icon(Icons.save_outlined, size: 16),
-                            label: const Text('Salvar snapshot'),
+                            label: Text(l10n.settingsSaveSnapshot),
                           ),
                           OutlinedButton.icon(
                             onPressed: () {
@@ -571,12 +623,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               Icons.download_for_offline_outlined,
                               size: 16,
                             ),
-                            label: const Text('Downloads offline'),
+                            label: Text(l10n.settingsOfflineDownloads),
                           ),
                           TextButton.icon(
                             onPressed: _clearCache,
                             icon: const Icon(Icons.delete_outline, size: 16),
-                            label: const Text('Limpar cache'),
+                            label: Text(l10n.settingsClearCache),
                           ),
                         ],
                       ),
@@ -631,7 +683,7 @@ class _AppUpdatesCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Atualizações do App',
+                    context.l10n.settingsUpdatesTitle,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -683,7 +735,7 @@ class _AppUpdatesCard extends ConsumerWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh, size: 16),
-                  label: const Text('Verificar atualizações'),
+                  label: Text(context.l10n.settingsCheckUpdates),
                 ),
                 if (updateState.release != null &&
                     (updateState.phase == AppUpdatePhase.available ||

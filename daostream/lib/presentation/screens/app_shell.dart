@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/update_controller.dart';
 import '../widgets/post_composer_sheet.dart';
@@ -66,6 +67,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   Future<void> _openCreateMenu() async {
     final theme = Theme.of(context);
     final icons = ref.read(daoIconsProvider);
+    final l10n = context.l10n;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -77,7 +79,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Criar no DaoStream',
+                l10n.createSheetTitle,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -91,10 +93,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                     color: theme.colorScheme.primary,
                   ),
                 ),
-                title: const Text('Novo post no Feed'),
-                subtitle: const Text(
-                  'Publique recomendações, teorias ou vincule uma obra (kind: 1)',
-                ),
+                title: Text(l10n.createPostTitle),
+                subtitle: Text(l10n.createPostSubtitle),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   showModalBottomSheet<bool>(
@@ -113,10 +113,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                     color: theme.colorScheme.secondary,
                   ),
                 ),
-                title: const Text('Publicar nova obra'),
-                subtitle: const Text(
-                  'Cadastre mangá, manhwa, manhua ou webtoon (kind: 35001)',
-                ),
+                title: Text(l10n.createWorkTitle),
+                subtitle: Text(l10n.createWorkSubtitle),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   Navigator.of(context).push(
@@ -136,10 +134,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                     color: theme.colorScheme.primary,
                   ),
                 ),
-                title: const Text('Theme Factory'),
-                subtitle: const Text(
-                  'Personalize cores, ícones e plano de fundo do app',
-                ),
+                title: Text(l10n.createThemeTitle),
+                subtitle: Text(l10n.createThemeSubtitle),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   Navigator.of(context).push(
@@ -181,31 +177,32 @@ class _AppShellState extends ConsumerState<AppShell> {
       ),
     );
 
+    final l10n = context.l10n;
     final destinations = <NavigationDestination>[
       NavigationDestination(
         icon: Icon(icons.home),
         selectedIcon: Icon(icons.homeSelected),
-        label: 'Feed',
+        label: l10n.navFeed,
       ),
       NavigationDestination(
         icon: Icon(icons.explore),
         selectedIcon: Icon(icons.exploreSelected),
-        label: 'Explorar',
+        label: l10n.navExplore,
       ),
       NavigationDestination(
         icon: createBadge,
         selectedIcon: createBadge,
-        label: 'Criar',
+        label: l10n.navCreate,
       ),
       NavigationDestination(
         icon: Icon(icons.library),
         selectedIcon: Icon(icons.librarySelected),
-        label: 'Biblioteca',
+        label: l10n.navLibrary,
       ),
       NavigationDestination(
         icon: Icon(icons.profile),
         selectedIcon: Icon(icons.profileSelected),
-        label: 'Perfil',
+        label: l10n.navProfile,
       ),
     ];
 

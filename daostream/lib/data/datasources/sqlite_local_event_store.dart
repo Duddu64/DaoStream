@@ -260,8 +260,12 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
     if (_disposed || _dbFilePath == null) return;
     try {
       _db.execute('PRAGMA wal_checkpoint(PASSIVE);');
-    } catch (_) {
-      // Checkpoint é best-effort.
+    } catch (e) {
+      _logger?.warning(
+        'SqliteFtsStore',
+        'WAL passive checkpoint failed (best-effort)',
+        error: e,
+      );
     }
   }
 
@@ -285,7 +289,13 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
       try {
         _db.execute('PRAGMA wal_checkpoint(TRUNCATE);');
         _db.execute('VACUUM;');
-      } catch (_) {}
+      } catch (e) {
+        _logger?.warning(
+          'SqliteFtsStore',
+          'SQLite WAL truncate / VACUUM failed during clearAll',
+          error: e,
+        );
+      }
     }
     await _legacyJsonPersistence?.deleteSnapshot();
   }
@@ -923,7 +933,13 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
       try {
         final decoded = jsonDecode(row['raw_json'] as String);
         if (decoded is Map<String, dynamic>) events.add(decoded);
-      } catch (_) {}
+      } catch (e) {
+        _logger?.warning(
+          'SqliteFtsStore',
+          'Skipping malformed event JSON during snapshot export',
+          error: e,
+        );
+      }
     }
 
     final cursorRows = _db.select('SELECT cursor_key, last_seen_ms FROM cursors');

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/app_config.dart';
 import 'core/performance/image_memory_tuning.dart';
 import 'core/providers/network.dart';
+import 'l10n/l10n.dart';
 import 'presentation/controllers/library_controller.dart';
 import 'presentation/controllers/offline_download_controller.dart';
 import 'presentation/controllers/preferences_controller.dart';
@@ -42,6 +43,9 @@ class _MainAppState extends ConsumerState<MainApp> {
   @override
   Widget build(BuildContext context) {
     final themeConfig = ref.watch(daoThemeConfigProvider);
+    final localeCode = ref.watch(
+      appPreferencesProvider.select((p) => p.localeCode),
+    );
 
     final flutterMode = switch (themeConfig.mode) {
       AppThemeMode.system => ThemeMode.system,
@@ -52,6 +56,9 @@ class _MainAppState extends ConsumerState<MainApp> {
     return MaterialApp(
       title: 'DaoStream',
       debugShowCheckedModeBanner: false,
+      locale: localeCode != null ? Locale(localeCode) : null,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: themeConfig.buildThemeData(brightness: Brightness.light),
       darkTheme: themeConfig.buildThemeData(brightness: Brightness.dark),
       themeMode: flutterMode,

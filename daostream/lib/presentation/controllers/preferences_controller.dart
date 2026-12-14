@@ -73,6 +73,12 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
   Future<void> setReaderExtra(ReaderExtraPreferences extra) =>
       _update(state.copyWith(readerExtra: extra));
 
+  Future<void> setLocaleCode(String? localeCode) => _update(
+    localeCode == null || localeCode.trim().isEmpty
+        ? state.copyWith(clearLocaleCode: true)
+        : state.copyWith(localeCode: localeCode.trim()),
+  );
+
   Future<void> _update(AppPreferencesData next) async {
     if (next == state) return;
     state = next;

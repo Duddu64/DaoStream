@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/providers/network.dart';
 import '../../data/services/app_update_service.dart';
 
 enum AppUpdatePhase {
@@ -102,8 +103,13 @@ class AppUpdateController extends Notifier<AppUpdateState> {
           .read(appUpdateServiceProvider)
           .getInstalledVersion();
       state = state.copyWith(installedVersion: installed);
-    } catch (_) {
+    } catch (e) {
       // Mantém versão padrão de build.
+      ref.read(appLoggerProvider).warning(
+        'AppUpdateController',
+        'Failed to hydrate installed app version (keeping build default)',
+        error: e,
+      );
     }
   }
 

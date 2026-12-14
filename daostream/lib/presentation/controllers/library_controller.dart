@@ -471,8 +471,13 @@ class LibraryController extends Notifier<LibraryState> {
         list: list,
         signer: session.signer!,
       );
-    } catch (_) {
+    } catch (e) {
       // Estado otimista permanece salvo localmente; reconciliação ocorrerá na próxima sync.
+      ref.read(appLoggerProvider).warning(
+        'LibraryController',
+        'Failed to publish NIP-51 reading list (kept local optimistic state)',
+        error: e,
+      );
     }
   }
 

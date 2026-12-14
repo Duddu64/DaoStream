@@ -140,7 +140,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           ),
           signer: session.signer!,
         );
-      } catch (_) {}
+      } catch (e) {
+        ref.read(appLoggerProvider).warning(
+          'FeedScreen',
+          'Failed to publish NIP-51 mute list to relays',
+          error: e,
+        );
+      }
     }
 
     if (!context.mounted) return;

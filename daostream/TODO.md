@@ -93,13 +93,13 @@
 - [x] Endurecer `.github/workflows/release_android.yml` (falhar se secrets de assinatura faltarem + exibir SHA-256 do certificado) e criar `.github/workflows/ci.yml` (`flutter analyze` + `flutter test` em PRs e `main`)
 - [x] Atualizar versão para `0.2.0+2` e validar build local assinado (`CN=DaoStream`)
 - [x] Criar checklist de 15 validações em aparelho real (`docs/device_test_checklist.md`)
-- [ ] Configurar os 4 secrets no GitHub (`Settings → Secrets → Actions`) e subir tag `v0.2.0` para o primeiro teste real de auto-update
+- [x] Configurar os 4 secrets no GitHub (`Settings → Secrets → Actions`) e subir tag `v0.2.0` para o primeiro teste real de auto-update
 
 ### M1 — Estabilização & Qualidade
-- [ ] Teste opt-in do resolvedor MangaDex contra a API real + limite de concorrência/backoff nos downloads offline
-- [ ] Modularizar `reader_screen.dart` e `work_detail_screen.dart` em componentes menores
-- [ ] Substituir `catch (_) {}` silenciosos por logging estruturado + tela de **Diagnóstico** (relays, cache, versão, assinatura)
-- [ ] Internacionalização (`gen-l10n`): PT-BR + EN
+- [x] Teste opt-in do resolvedor MangaDex contra a API real (`mangadex_live_integration_test.dart`) + backoff HTTP 429/503 e pausa gentil entre páginas nos downloads offline
+- [x] Modularizar `reader_screen.dart` (`widgets/reader/*`) e `work_detail_screen.dart` (`widgets/work_detail/*`) em componentes menores
+- [x] Substituir `catch (_) {}` silenciosos por logging estruturado (`AppLogger`) + tela de **Diagnóstico** (`DiagnosticsScreen`) com exportação de relatório
+- [x] Internacionalização (`gen-l10n` + `l10n.yaml`): PT-BR + EN com seletor persistente em `SettingsScreen` (101/101 testes + `flutter analyze` limpo)
 
 ### M2 — Conteúdo, Relay Próprio & Fontes Plugáveis
 - [ ] Subir `strfry` dedicado (`daostream_policy.py` incluindo `35004`) → `wss://relay.daostream.app` em 1º lugar

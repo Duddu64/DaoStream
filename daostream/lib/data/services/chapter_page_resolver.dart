@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/nostr/nostr_parsers.dart';
+import '../../core/observability/app_logger.dart';
+import '../../core/providers/network.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
 import '../../presentation/utils/chapter_grouping.dart';
@@ -78,12 +80,50 @@ class MangaDexChapterPageResolver implements IChapterPageResolver {
 
   final http.Client _client;
   final Duration cacheTtl;
+  final Duration baseRetryDelay;
+  final AppLogger? _logger;
   final Map<String, _CachedResolution> _cache = <String, _CachedResolution>{};
 
   MangaDexChapterPageResolver({
     http.Client? client,
     this.cacheTtl = const Duration(minutes: 10),
-  }) : _client = client ?? http.Client();
+    this.baseRetryDelay = const Duration(milliseconds: 600),
+    AppLogger? logger,
+  }) : _client = client ?? http.Client(),
+       _logger = logger;
+
+  /// Executa GET com backoff exponencial em HTTP 429 / 503 (respeitando `Retry-After`).
+  Future<http.Response> _getWithBackoff(
+    Uri uri, {
+    required Duration timeout,
+    int maxAttempts = 3,
+  }) async {
+    late http.Response lastResponse;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      lastResponse = await _client.get(uri, headers: _headers).timeout(timeout);
+      if (lastResponse.statusCode != 429 && lastResponse.statusCode != 503) {
+        return lastResponse;
+      }
+      if (attempt + 1 >= maxAttempts) break;
+
+      final retryAfterRaw = lastResponse.headers['retry-after'];
+      final retryAfterSec = retryAfterRaw != null
+          ? int.tryParse(retryAfterRaw.trim())
+          : null;
+      final delay = retryAfterSec != null && retryAfterSec > 0
+          ? Duration(seconds: retryAfterSec.clamp(1, 15))
+          : baseRetryDelay * (1 << attempt);
+
+      _logger?.warning(
+        'MangaDexResolver',
+        'HTTP ${lastResponse.statusCode} em ${uri.path}; aguardando ${delay.inMilliseconds}ms (tentativa ${attempt + 1}/$maxAttempts)',
+      );
+      if (delay > Duration.zero) {
+        await Future<void>.delayed(delay);
+      }
+    }
+    return lastResponse;
+  }
 
   /// Extrai o UUID de capítulo MangaDex se presente nas tags `i` ou na URL `r`.
   static String? extractMangaDexChapterId(ChapterEntity chapter) {
@@ -229,9 +269,10 @@ class MangaDexChapterPageResolver implements IChapterPageResolver {
         },
       );
       try {
-        final response = await _client
-            .get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 10));
+        final response = await _getWithBackoff(
+          uri,
+          timeout: const Duration(seconds: 10),
+        );
         if (response.statusCode != 200) continue;
         final body = jsonDecode(response.body);
         if (body is! Map<String, dynamic>) continue;
@@ -250,8 +291,11 @@ class MangaDexChapterPageResolver implements IChapterPageResolver {
             return id.toLowerCase();
           }
         }
-      } catch (_) {
-        // Continua tentando próximo idioma ou cai no fallback externo.
+      } catch (e) {
+        _logger?.warning(
+          'MangaDexResolver',
+          'Falha ao consultar feed MangaDex ($lang): $e',
+        );
       }
     }
     return null;
@@ -263,9 +307,10 @@ class MangaDexChapterPageResolver implements IChapterPageResolver {
     String? fallbackExternalUrl,
   }) async {
     final uri = Uri.parse('$_apiBase/at-home/server/$chapterId');
-    final response = await _client
-        .get(uri, headers: _headers)
-        .timeout(const Duration(seconds: 12));
+    final response = await _getWithBackoff(
+      uri,
+      timeout: const Duration(seconds: 12),
+    );
 
     if (response.statusCode != 200) {
       return ResolvedChapterPages(
@@ -366,5 +411,5 @@ class MangaDexChapterPageResolver implements IChapterPageResolver {
 }
 
 final chapterPageResolverProvider = Provider<IChapterPageResolver>(
-  (ref) => MangaDexChapterPageResolver(),
+  (ref) => MangaDexChapterPageResolver(logger: ref.read(appLoggerProvider)),
 );
