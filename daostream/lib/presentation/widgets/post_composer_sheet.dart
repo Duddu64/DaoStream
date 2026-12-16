@@ -11,8 +11,13 @@ import '../controllers/library_controller.dart';
 /// vínculo opcional a uma obra (`a` tag `35001:pubkey:d`) e suporte a spoiler (NIP-36).
 class PostComposerSheet extends ConsumerStatefulWidget {
   final WorkEntity? initialWork;
+  final String? initialContent;
 
-  const PostComposerSheet({super.key, this.initialWork});
+  const PostComposerSheet({
+    super.key,
+    this.initialWork,
+    this.initialContent,
+  });
 
   @override
   ConsumerState<PostComposerSheet> createState() => _PostComposerSheetState();
@@ -32,6 +37,9 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
   void initState() {
     super.initState();
     _selectedWork = widget.initialWork;
+    if (widget.initialContent != null && widget.initialContent!.isNotEmpty) {
+      _contentController.text = widget.initialContent!;
+    }
   }
 
   @override

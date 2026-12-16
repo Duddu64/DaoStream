@@ -153,7 +153,10 @@ void main() {
       expect(find.text('Disk checkpoint warning'), findsOneWidget);
 
       // Filtra apenas erros
-      await tester.tap(find.text('Erros'));
+      final errorsChip = find.widgetWithText(ChoiceChip, 'Erros');
+      await tester.ensureVisible(errorsChip);
+      await tester.pumpAndSettle();
+      await tester.tap(errorsChip);
       await tester.pumpAndSettle();
       expect(find.text('Disk checkpoint warning'), findsOneWidget);
       expect(find.text('Connected to relay.daostream.app'), findsNothing);
@@ -165,6 +168,7 @@ void main() {
       expect(copiedClipboard, contains('# DaoStream Diagnostic Report'));
       expect(copiedClipboard, contains('wss://relay.daostream.app'));
       expect(copiedClipboard, contains('https://blossom.daostream.app'));
+      expect(copiedClipboard, contains('## Reading Sources'));
       expect(copiedClipboard, contains('Disk checkpoint warning'));
     },
   );

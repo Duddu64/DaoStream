@@ -1,10 +1,19 @@
 package org.daostream.app
 
+import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -15,16 +24,115 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val NIP55_CHANNEL = "app.daostream/nip55"
         private const val UPDATER_CHANNEL = "app.daostream/updater"
+        private const val NOTIFICATIONS_CHANNEL = "app.daostream/notifications"
+        private const val CHAPTER_NOTIF_CHANNEL_ID = "daostream_chapters"
         private const val NIP55_REQUEST_CODE = 5501
+        private const val NOTIF_PERMISSION_REQUEST_CODE = 5502
     }
 
     private var pendingNip55Result: MethodChannel.Result? = null
+    private var pendingNotifPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         configureNip55Channel(flutterEngine)
         configureUpdaterChannel(flutterEngine)
+        configureNotificationsChannel(flutterEngine)
+    }
+
+    private fun configureNotificationsChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            NOTIFICATIONS_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "requestPermission" -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
+                    val granted = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
+                    pendingNotifPermissionResult = result
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        NOTIF_PERMISSION_REQUEST_CODE,
+                    )
+                }
+
+                "showChapterNotification" -> {
+                    val id = call.argument<Int>("id") ?: 1001
+                    val title = call.argument<String>("title") ?: "DaoStream"
+                    val body = call.argument<String>("body") ?: ""
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                    }
+                    try {
+                        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            val channel = NotificationChannel(
+                                CHAPTER_NOTIF_CHANNEL_ID,
+                                "Novos Capítulos",
+                                NotificationManager.IMPORTANCE_DEFAULT,
+                            ).apply {
+                                description = "Alertas de novos capítulos para obras na sua biblioteca DaoStream."
+                            }
+                            manager.createNotificationChannel(channel)
+                        }
+
+                        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                        val pendingIntent = if (launchIntent != null) {
+                            PendingIntent.getActivity(
+                                this,
+                                id,
+                                launchIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                            )
+                        } else {
+                            null
+                        }
+
+                        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Notification.Builder(this, CHAPTER_NOTIF_CHANNEL_ID)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            Notification.Builder(this)
+                        }
+                        builder
+                            .setSmallIcon(R.mipmap.ic_launcher)
+                            .setContentTitle(title)
+                            .setContentText(body)
+                            .setAutoCancel(true)
+                        if (pendingIntent != null) {
+                            builder.setContentIntent(pendingIntent)
+                        }
+                        manager.notify(id, builder.build())
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("NOTIF_ERROR", e.message, null)
+                    }
+                }
+
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun configureUpdaterChannel(flutterEngine: FlutterEngine) {
@@ -222,5 +330,21 @@ class MainActivity : FlutterActivity() {
         }
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == NOTIF_PERMISSION_REQUEST_CODE) {
+            val callback = pendingNotifPermissionResult
+            pendingNotifPermissionResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            callback?.success(granted)
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

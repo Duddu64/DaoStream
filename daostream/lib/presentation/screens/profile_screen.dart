@@ -13,6 +13,8 @@ import '../controllers/theme_controller.dart';
 import '../controllers/user_profile_controller.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/post_card.dart';
+import '../widgets/reading_stats_card.dart';
+import '../widgets/user_search_sheet.dart';
 import '../widgets/work_card.dart';
 import 'settings_screen.dart';
 import 'theme_factory_screen.dart';
@@ -146,6 +148,11 @@ class ProfileScreen extends ConsumerWidget {
                 ],
               ),
               actions: [
+                IconButton(
+                  tooltip: 'Buscar usuários',
+                  icon: const Icon(Icons.person_search_outlined),
+                  onPressed: () => showUserSearchSheet(context),
+                ),
                 IconButton(
                   tooltip: 'Theme Factory',
                   icon: Icon(icons.themeFactory),
@@ -291,6 +298,8 @@ class ProfileScreen extends ConsumerWidget {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 12),
+                        const ReadingStatsCard(),
                       ],
                     ),
                   ),

@@ -8,6 +8,7 @@ import '../../data/mappers/interaction_mapper.dart';
 import '../../domain/entities/app_notification.dart';
 import '../../domain/entities/interaction.dart';
 import 'auth_controller.dart';
+import 'chapter_updates_controller.dart';
 import 'feed_controller.dart';
 
 /// Converte um [NostrEvent] endereçado ao usuário (`#p`) em [AppNotificationEntity],
@@ -169,9 +170,14 @@ final notificationsProvider =
     });
 
 final unreadNotificationsCountProvider = Provider.autoDispose<int>((ref) {
+  final chapterUnseen = ref.watch(
+    chapterUpdatesControllerProvider.select((s) => s.unseenCount),
+  );
   final notifications = ref.watch(notificationsProvider).value;
-  if (notifications == null || notifications.isEmpty) return 0;
+  if (notifications == null || notifications.isEmpty) return chapterUnseen;
   final lastSeen = ref.watch(notificationsLastSeenProvider);
-  if (lastSeen == null) return notifications.length;
-  return notifications.where((n) => n.createdAt.isAfter(lastSeen)).length;
+  final socialUnread = lastSeen == null
+      ? notifications.length
+      : notifications.where((n) => n.createdAt.isAfter(lastSeen)).length;
+  return socialUnread + chapterUnseen;
 });

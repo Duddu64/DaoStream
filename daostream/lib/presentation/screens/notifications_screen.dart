@@ -6,9 +6,11 @@ import '../../core/nostr/nostr_parsers.dart';
 import '../../domain/entities/app_notification.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/chapter_updates_controller.dart';
 import '../controllers/interaction_controller.dart';
 import '../controllers/notifications_controller.dart';
 import '../controllers/profile_controller.dart';
+import 'reader_screen.dart';
 import 'user_profile_screen.dart';
 import 'work_detail_screen.dart';
 
@@ -16,7 +18,8 @@ enum _NotificationFilter {
   all('Todas'),
   replies('Respostas & Menções'),
   reactions('Curtidas & Reposts'),
-  zaps('Zaps');
+  zaps('Zaps'),
+  chapters('Capítulos');
 
   final String label;
   const _NotificationFilter(this.label);
@@ -41,6 +44,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(notificationsLastSeenProvider.notifier).markAllSeen();
+        ref.read(chapterUpdatesControllerProvider.notifier).markAllSeen();
       }
     });
   }
@@ -48,6 +52,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _matchesFilter(AppNotificationEntity item) {
     return switch (_filter) {
       _NotificationFilter.all => true,
+      _NotificationFilter.chapters => false,
       _NotificationFilter.replies =>
         item.type == NotificationType.reply ||
             item.type == NotificationType.mention,
@@ -62,6 +67,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   Widget build(BuildContext context) {
     final authAsync = ref.watch(authControllerProvider);
     final notificationsAsync = ref.watch(notificationsProvider);
+    final chapterUpdates = ref.watch(chapterUpdatesControllerProvider);
+    final showChapters =
+        _filter == _NotificationFilter.all ||
+        _filter == _NotificationFilter.chapters;
 
     return Scaffold(
       appBar: AppBar(
@@ -69,11 +78,24 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         actions: [
           IconButton(
             tooltip: 'Atualizar notificações',
-            icon: const Icon(Icons.refresh),
-            onPressed: () {
-              ref.read(notificationsLastSeenProvider.notifier).markAllSeen();
-              ref.invalidate(notificationsProvider);
-            },
+            icon: chapterUpdates.isChecking
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onPressed: chapterUpdates.isChecking
+                ? null
+                : () {
+                    ref
+                        .read(notificationsLastSeenProvider.notifier)
+                        .markAllSeen();
+                    ref.invalidate(notificationsProvider);
+                    ref
+                        .read(chapterUpdatesControllerProvider.notifier)
+                        .checkForNewChapters(notify: false);
+                  },
           ),
         ],
       ),
@@ -81,7 +103,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Center(child: Text('Erro: $err')),
         data: (session) {
-          if (!session.isAuthenticated) {
+          if (!session.isAuthenticated && chapterUpdates.alerts.isEmpty) {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -106,7 +128,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   children: [
                     for (final f in _NotificationFilter.values) ...[
                       ChoiceChip(
-                        label: Text(f.label),
+                        label: Text(
+                          f == _NotificationFilter.chapters &&
+                                  chapterUpdates.alerts.isNotEmpty
+                              ? '${f.label} (${chapterUpdates.alerts.length})'
+                              : f.label,
+                        ),
                         selected: _filter == f,
                         onSelected: (_) => setState(() => _filter = f),
                       ),
@@ -117,14 +144,28 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               ),
               Expanded(
                 child: notificationsAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
+                  loading: () => chapterUpdates.alerts.isNotEmpty && showChapters
+                      ? ListView.separated(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: chapterUpdates.alerts.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, idx) => _ChapterUpdateTile(
+                            alert: chapterUpdates.alerts[idx],
+                          ),
+                        )
+                      : const Center(child: CircularProgressIndicator()),
                   error: (err, _) => Center(child: Text('Erro: $err')),
                   data: (items) {
-                    final filtered = items
+                    final filteredSocial = items
                         .where(_matchesFilter)
                         .toList(growable: false);
-                    if (filtered.isEmpty) {
+                    final visibleChapterAlerts = showChapters
+                        ? chapterUpdates.alerts
+                        : const <ChapterUpdateAlert>[];
+                    final totalItems =
+                        visibleChapterAlerts.length + filteredSocial.length;
+
+                    if (totalItems == 0) {
                       return Center(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
@@ -149,15 +190,87 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
                     return ListView.separated(
                       padding: const EdgeInsets.all(12),
-                      itemCount: filtered.length,
+                      itemCount: totalItems,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) =>
-                          _NotificationTile(notification: filtered[index]),
+                      itemBuilder: (context, index) {
+                        if (index < visibleChapterAlerts.length) {
+                          return _ChapterUpdateTile(
+                            alert: visibleChapterAlerts[index],
+                          );
+                        }
+                        return _NotificationTile(
+                          notification:
+                              filteredSocial[index - visibleChapterAlerts.length],
+                        );
+                      },
                     );
                   },
                 ),
               ),
             ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ChapterUpdateTile extends ConsumerWidget {
+  final ChapterUpdateAlert alert;
+
+  const _ChapterUpdateTile({required this.alert});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: cs.primaryContainer,
+          foregroundImage: alert.work.coverUrl.isNotEmpty
+              ? NetworkImage(alert.work.coverUrl)
+              : null,
+          child: Icon(Icons.auto_stories_outlined, color: cs.primary, size: 20),
+        ),
+        title: Text(
+          '${alert.work.title} — Cap. ${alert.latestChapter.chapterNumberRaw}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          alert.unreadChaptersCount > 1
+              ? '${alert.unreadChaptersCount} novos capítulos não lidos na biblioteca'
+              : 'Novo capítulo disponível (${alert.latestChapter.language})',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: FilledButton.tonal(
+          onPressed: () {
+            ref
+                .read(chapterUpdatesControllerProvider.notifier)
+                .markChapterSeen(alert.chapterCoordKey);
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ReaderScreen(
+                  work: alert.work,
+                  chapter: alert.latestChapter,
+                  allChapters: alert.allChapters,
+                ),
+              ),
+            );
+          },
+          child: const Text('Ler'),
+        ),
+        onTap: () {
+          ref
+              .read(chapterUpdatesControllerProvider.notifier)
+              .markChapterSeen(alert.chapterCoordKey);
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WorkDetailScreen(work: alert.work),
+            ),
           );
         },
       ),

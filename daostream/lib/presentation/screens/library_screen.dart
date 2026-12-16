@@ -6,6 +6,7 @@ import '../../domain/entities/reading_progress.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/offline_download_controller.dart';
+import '../widgets/reading_stats_card.dart';
 import '../widgets/work_card.dart';
 import 'downloads_screen.dart';
 import 'work_detail_screen.dart';
@@ -58,6 +59,11 @@ class LibraryScreen extends ConsumerWidget {
         appBar: AppBar(
           title: const Text('Minha Biblioteca'),
           actions: [
+            IconButton(
+              tooltip: 'Compartilhar lista pública',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => showShareReadingListSheet(context),
+            ),
             IconButton(
               tooltip: 'Downloads offline',
               icon: Badge(

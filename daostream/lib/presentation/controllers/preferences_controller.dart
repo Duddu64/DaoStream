@@ -79,6 +79,21 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
         : state.copyWith(localeCode: localeCode.trim()),
   );
 
+  Future<void> setChapterNotificationsEnabled(bool enabled) =>
+      _update(state.copyWith(chapterNotificationsEnabled: enabled));
+
+  Future<void> setChapterSourceEnabled(String sourceId, bool enabled) {
+    final norm = sourceId.trim().toLowerCase();
+    if (norm.isEmpty) return Future<void>.value();
+    final next = <String>{...state.disabledSourceIds};
+    if (enabled) {
+      next.remove(norm);
+    } else {
+      next.add(norm);
+    }
+    return _update(state.copyWith(disabledSourceIds: next));
+  }
+
   Future<void> _update(AppPreferencesData next) async {
     if (next == state) return;
     state = next;

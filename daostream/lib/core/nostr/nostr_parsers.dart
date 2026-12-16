@@ -203,6 +203,20 @@ abstract final class Nip19Helper {
     }
   }
 
+  static String? tryDecodeNpub(String npub, {Nostr? nostr}) {
+    final trimmed = npub.trim();
+    if (!trimmed.startsWith('npub1')) return null;
+    try {
+      final instance = nostr ?? Nostr.instance;
+      final decoded = instance.services.bech32.decodeNpubKeyToPublicKey(
+        trimmed,
+      );
+      return isValidHex64(decoded) ? decoded.toLowerCase() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String? tryDecodeNsec(String nsec, {Nostr? nostr}) {
     final trimmed = nsec.trim();
     if (!trimmed.startsWith('nsec1')) return null;

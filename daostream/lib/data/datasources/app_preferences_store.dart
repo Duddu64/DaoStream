@@ -13,6 +13,8 @@ class AppPreferencesData {
   final String? preferredReaderMode; // null = automático pela obra
   final String readerTapZoneMode; // 'standard' | 'inverted' | 'disabled'
   final String? localeCode; // null = sistema, 'pt' | 'en'
+  final bool chapterNotificationsEnabled;
+  final Set<String> disabledSourceIds;
   final DaoThemeConfig themeConfig;
   final ReaderExtraPreferences readerExtra;
 
@@ -24,6 +26,8 @@ class AppPreferencesData {
     this.preferredReaderMode,
     this.readerTapZoneMode = 'standard',
     this.localeCode,
+    this.chapterNotificationsEnabled = true,
+    this.disabledSourceIds = const <String>{},
     this.themeConfig = const DaoThemeConfig(),
     this.readerExtra = const ReaderExtraPreferences(),
   });
@@ -38,6 +42,8 @@ class AppPreferencesData {
     String? readerTapZoneMode,
     String? localeCode,
     bool clearLocaleCode = false,
+    bool? chapterNotificationsEnabled,
+    Set<String>? disabledSourceIds,
     DaoThemeConfig? themeConfig,
     ReaderExtraPreferences? readerExtra,
   }) {
@@ -54,13 +60,20 @@ class AppPreferencesData {
           : (preferredReaderMode ?? this.preferredReaderMode),
       readerTapZoneMode: readerTapZoneMode ?? this.readerTapZoneMode,
       localeCode: clearLocaleCode ? null : (localeCode ?? this.localeCode),
+      chapterNotificationsEnabled:
+          chapterNotificationsEnabled ?? this.chapterNotificationsEnabled,
+      disabledSourceIds: disabledSourceIds != null
+          ? Set<String>.unmodifiable(
+              disabledSourceIds.map((e) => e.trim().toLowerCase()),
+            )
+          : this.disabledSourceIds,
       themeConfig: nextThemeConfig,
       readerExtra: readerExtra ?? this.readerExtra,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'v': 4,
+    'v': 6,
     'themeModeName': themeModeName,
     'includeNsfw': includeNsfw,
     'readerAmoledBackground': readerAmoledBackground,
@@ -68,6 +81,9 @@ class AppPreferencesData {
     'preferredReaderMode': ?preferredReaderMode,
     'readerTapZoneMode': readerTapZoneMode,
     'localeCode': ?localeCode,
+    'chapterNotificationsEnabled': chapterNotificationsEnabled,
+    if (disabledSourceIds.isNotEmpty)
+      'disabledSourceIds': disabledSourceIds.toList(growable: false),
     'themeConfig': themeConfig.toJson(),
     'readerExtra': readerExtra.toJson(),
   };
@@ -78,6 +94,15 @@ class AppPreferencesData {
     final readerMode = json['preferredReaderMode'];
     final tapZoneMode = json['readerTapZoneMode'];
     final rawLocale = json['localeCode'];
+    final rawDisabledSources = json['disabledSourceIds'];
+    final parsedDisabledSources = rawDisabledSources is List
+        ? Set<String>.unmodifiable(
+            rawDisabledSources
+                .whereType<String>()
+                .map((e) => e.trim().toLowerCase())
+                .where((e) => e.isNotEmpty),
+          )
+        : const <String>{};
     final modeName = json['themeModeName'] is String
         ? json['themeModeName'] as String
         : 'dark';
@@ -104,10 +129,15 @@ class AppPreferencesData {
       localeCode: rawLocale is String && rawLocale.isNotEmpty
           ? rawLocale
           : null,
+      chapterNotificationsEnabled: json['chapterNotificationsEnabled'] != false,
+      disabledSourceIds: parsedDisabledSources,
       themeConfig: parsedTheme,
       readerExtra: parsedExtra,
     );
   }
+
+  static bool _setEquals(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
 
   @override
   bool operator ==(Object other) =>
@@ -120,6 +150,8 @@ class AppPreferencesData {
           preferredReaderMode == other.preferredReaderMode &&
           readerTapZoneMode == other.readerTapZoneMode &&
           localeCode == other.localeCode &&
+          chapterNotificationsEnabled == other.chapterNotificationsEnabled &&
+          _setEquals(disabledSourceIds, other.disabledSourceIds) &&
           themeConfig == other.themeConfig &&
           readerExtra == other.readerExtra;
 
@@ -132,6 +164,8 @@ class AppPreferencesData {
     preferredReaderMode,
     readerTapZoneMode,
     localeCode,
+    chapterNotificationsEnabled,
+    Object.hashAllUnordered(disabledSourceIds),
     themeConfig,
     readerExtra,
   );

@@ -6,6 +6,7 @@ import '../../core/config/app_config.dart';
 import '../../core/observability/app_logger.dart';
 import '../../core/observability/relay_telemetry.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/chapter_page_resolver.dart';
 import '../../domain/entities/relay_status.dart';
 import '../../l10n/l10n.dart';
 import '../controllers/offline_download_controller.dart';
@@ -64,6 +65,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     required String storageEngine,
     required int downloadedChapters,
     required int offlineBytes,
+    required ChapterSourceRegistry sourceRegistry,
     required List<LogEntry> entries,
   }) {
     final buf = StringBuffer()
@@ -103,6 +105,24 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       ..writeln('## Blossom Servers')
       ..writeln(config.blossomServers.map((s) => '- $s').join('\n'))
       ..writeln('')
+      ..writeln(
+        '## Reading Sources (thirdPartyAllowed=${sourceRegistry.allowThirdPartySources})',
+      );
+
+    for (final src in sourceRegistry.allSources) {
+      final status =
+          !sourceRegistry.allowThirdPartySources && src.metadata.isThirdParty
+          ? 'build-disabled'
+          : sourceRegistry.isSourceActive(src.metadata.id)
+          ? 'active'
+          : 'disabled';
+      buf.writeln(
+        '- ${src.metadata.id} (${src.metadata.displayName}) [$status]',
+      );
+    }
+
+    buf
+      ..writeln('')
       ..writeln('## Recent Logs (${entries.length})');
 
     for (final entry in entries.take(60)) {
@@ -123,6 +143,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     required String storageEngine,
     required int downloadedChapters,
     required int offlineBytes,
+    required ChapterSourceRegistry sourceRegistry,
     required List<LogEntry> entries,
   }) async {
     final report = _buildDiagnosticReport(
@@ -132,6 +153,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       storageEngine: storageEngine,
       downloadedChapters: downloadedChapters,
       offlineBytes: offlineBytes,
+      sourceRegistry: sourceRegistry,
       entries: entries,
     );
     await Clipboard.setData(ClipboardData(text: report));
@@ -155,6 +177,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         const RelayTelemetrySnapshot();
     final store = ref.watch(persistentLocalEventStoreProvider);
     final downloads = ref.watch(offlineDownloadControllerProvider);
+    final sourceRegistry = ref.watch(chapterSourceRegistryProvider);
     final logger = ref.watch(appLoggerProvider);
     final allEntries = logger.recentEntries;
     final filtered = _filteredEntries(allEntries);
@@ -183,6 +206,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               storageEngine: store.storageEngineLabel,
               downloadedChapters: downloads.totalDownloadedChapters,
               offlineBytes: downloads.totalDownloadedBytes,
+              sourceRegistry: sourceRegistry,
               entries: allEntries.reversed.toList(growable: false),
             ),
           ),
@@ -248,8 +272,10 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                                 updateState.installedVersion.display,
                             telemetry: telemetry,
                             storageEngine: store.storageEngineLabel,
-                            downloadedChapters: downloads.totalDownloadedChapters,
+                            downloadedChapters:
+                                downloads.totalDownloadedChapters,
                             offlineBytes: downloads.totalDownloadedBytes,
+                            sourceRegistry: sourceRegistry,
                             entries: allEntries.reversed.toList(
                               growable: false,
                             ),
@@ -346,6 +372,64 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                                   server,
                                   style: theme.textTheme.bodySmall,
                                   overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${l10n.diagnosticsReadingSources} (${sourceRegistry.activeSources.length}/${sourceRegistry.allSources.length})',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final src in sourceRegistry.allSources)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Icon(
+                                sourceRegistry.isSourceActive(src.metadata.id)
+                                    ? Icons.check_circle_outline
+                                    : Icons.pause_circle_outline,
+                                size: 16,
+                                color: sourceRegistry.isSourceActive(
+                                  src.metadata.id,
+                                )
+                                    ? Colors.green
+                                    : cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${src.metadata.displayName} (${src.metadata.id})',
+                                  style: theme.textTheme.bodySmall,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                !sourceRegistry.allowThirdPartySources &&
+                                        src.metadata.isThirdParty
+                                    ? 'build-off'
+                                    : sourceRegistry.isSourceActive(
+                                        src.metadata.id,
+                                      )
+                                    ? 'active'
+                                    : 'disabled',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
                                 ),
                               ),
                             ],

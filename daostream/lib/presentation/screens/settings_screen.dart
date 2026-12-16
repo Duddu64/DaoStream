@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/observability/relay_telemetry.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/chapter_page_resolver.dart';
+import '../../data/services/local_notification_service.dart';
 import '../../data/services/nip07_web_signer.dart';
 import '../../data/services/nip55_android_signer.dart';
 import '../../domain/entities/relay_status.dart';
@@ -490,6 +492,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             .read(appPreferencesProvider.notifier)
                             .setIncludeNsfw(v),
                       ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Notificações locais de novos capítulos',
+                        ),
+                        subtitle: const Text(
+                          'Avisa no aparelho quando obras da sua biblioteca ganharem capítulos novos.',
+                        ),
+                        value: prefs.chapterNotificationsEnabled,
+                        onChanged: (v) async {
+                          await ref
+                              .read(appPreferencesProvider.notifier)
+                              .setChapterNotificationsEnabled(v);
+                          if (v) {
+                            await ref
+                                .read(localNotificationServiceProvider)
+                                .requestPermission();
+                          }
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -585,6 +607,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              const _PluggableSourcesCard(),
+              const SizedBox(height: 16),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -640,6 +664,97 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _AppUpdatesCard(repoName: config.updateGithubRepo),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PluggableSourcesCard extends ConsumerWidget {
+  const _PluggableSourcesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final l10n = context.l10n;
+    final registry = ref.watch(chapterSourceRegistryProvider);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.extension_outlined, color: cs.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.settingsSourcesTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(
+                    '${registry.activeSources.length}/${registry.availableSources.length}',
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            if (!registry.allowThirdPartySources) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.settingsSourcesThirdPartyDisabled,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            for (final source in registry.availableSources)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Row(
+                  children: [
+                    Flexible(child: Text(source.metadata.displayName)),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: source.metadata.isThirdParty
+                            ? cs.secondaryContainer
+                            : cs.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        source.metadata.isThirdParty
+                            ? l10n.settingsSourceThirdPartyBadge
+                            : l10n.settingsSourceNativeBadge,
+                        style: theme.textTheme.labelSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  source.metadata.description,
+                  style: theme.textTheme.bodySmall,
+                ),
+                value: registry.isSourceActive(source.metadata.id),
+                onChanged: source.metadata.isThirdParty
+                    ? (enabled) => ref
+                          .read(appPreferencesProvider.notifier)
+                          .setChapterSourceEnabled(source.metadata.id, enabled)
+                    : null,
+              ),
+          ],
         ),
       ),
     );

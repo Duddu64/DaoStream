@@ -152,6 +152,10 @@ class PersistentLocalEventStore implements IManagedLocalEventStore {
   UserProfileEntity? getProfile(String pubkey) => _delegate.getProfile(pubkey);
 
   @override
+  List<UserProfileEntity> searchProfiles(String query, {int limit = 25}) =>
+      _delegate.searchProfiles(query, limit: limit);
+
+  @override
   List<ReadingListEntity> getReadingLists(String ownerPubKey) =>
       _delegate.getReadingLists(ownerPubKey);
 

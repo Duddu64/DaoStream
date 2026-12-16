@@ -8,7 +8,11 @@ import '../../core/observability/app_logger.dart';
 import '../../core/providers/network.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
+import '../../presentation/controllers/preferences_controller.dart';
 import '../../presentation/utils/chapter_grouping.dart';
+import 'chapter_source.dart';
+
+export 'chapter_source.dart';
 
 /// Resultado da resolução de páginas de um capítulo para o [ReaderScreen].
 class ResolvedChapterPages {
@@ -410,6 +414,37 @@ class MangaDexChapterPageResolver implements IChapterPageResolver {
   }
 }
 
+final _mangaDexChapterSourceProvider = Provider<MangaDexChapterSource>(
+  (ref) => MangaDexChapterSource(
+    resolver: MangaDexChapterPageResolver(logger: ref.read(appLoggerProvider)),
+  ),
+);
+
+/// Lista de conectores plugáveis (`IChapterSource`) disponíveis neste binário.
+final registeredChapterSourcesProvider = Provider<List<IChapterSource>>((ref) {
+  return <IChapterSource>[
+    const NostrBlossomChapterSource(),
+    ref.watch(_mangaDexChapterSourceProvider),
+  ];
+});
+
+/// Registro reativo de fontes plugáveis combinando flag de build
+/// (`ENABLE_THIRD_PARTY_SOURCES`) e preferências do usuário (`disabledSourceIds`).
+final chapterSourceRegistryProvider = Provider<ChapterSourceRegistry>((ref) {
+  final config = ref.watch(appConfigProvider);
+  final disabledSourceIds = ref.watch(
+    appPreferencesProvider.select((p) => p.disabledSourceIds),
+  );
+  final sources = ref.watch(registeredChapterSourcesProvider);
+  return ChapterSourceRegistry(
+    sources: sources,
+    allowThirdPartySources: config.enableThirdPartySources,
+    disabledSourceIds: disabledSourceIds,
+  );
+});
+
 final chapterPageResolverProvider = Provider<IChapterPageResolver>(
-  (ref) => MangaDexChapterPageResolver(logger: ref.read(appLoggerProvider)),
+  (ref) => RegistryChapterPageResolver(
+    registry: ref.watch(chapterSourceRegistryProvider),
+  ),
 );

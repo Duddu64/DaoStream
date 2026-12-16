@@ -30,6 +30,10 @@ class AppConfig {
   static const String _envUpdateManifestUrl = String.fromEnvironment(
     'UPDATE_MANIFEST_URL',
   );
+  static const bool _envEnableThirdPartySources = bool.fromEnvironment(
+    'ENABLE_THIRD_PARTY_SOURCES',
+    defaultValue: true,
+  );
 
   /// Servidores Blossom padrão em modo híbrido: servidor privado do DaoStream
   /// em 1º lugar (leitura prioritária) + fallbacks públicos (garantindo upload
@@ -48,6 +52,7 @@ class AppConfig {
   final int maxDecodedImageWidthPx;
   final Duration cacheFlushDebounce;
   final bool enableVerboseLogs;
+  final bool enableThirdPartySources;
   final String updateGithubRepo;
   final String? updateManifestUrl;
 
@@ -60,6 +65,7 @@ class AppConfig {
     required this.maxDecodedImageWidthPx,
     required this.cacheFlushDebounce,
     required this.enableVerboseLogs,
+    this.enableThirdPartySources = true,
     this.updateGithubRepo = 'Duddu64/DaoStream',
     this.updateManifestUrl,
   });
@@ -71,6 +77,7 @@ class AppConfig {
       blossomCsv: _envBlossomServers,
       maxImageCacheMb: _envMaxImageCacheMb,
       maxDecodedWidthPx: _envMaxDecodedWidthPx,
+      enableThirdPartySources: _envEnableThirdPartySources,
       updateGithubRepo: _envUpdateRepo,
       updateManifestUrl: _envUpdateManifestUrl,
     );
@@ -82,6 +89,7 @@ class AppConfig {
     String? blossomCsv,
     int maxImageCacheMb = 80,
     int maxDecodedWidthPx = 1440,
+    bool enableThirdPartySources = true,
     String updateGithubRepo = 'Duddu64/DaoStream',
     String? updateManifestUrl,
   }) {
@@ -125,6 +133,7 @@ class AppConfig {
       maxDecodedImageWidthPx: safeMaxWidth,
       cacheFlushDebounce: const Duration(seconds: 2),
       enableVerboseLogs: env != AppEnvironment.prod,
+      enableThirdPartySources: enableThirdPartySources,
       updateGithubRepo: updateGithubRepo.trim().isEmpty
           ? 'Duddu64/DaoStream'
           : updateGithubRepo.trim(),

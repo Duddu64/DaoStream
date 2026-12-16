@@ -104,7 +104,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsCheckUpdates => 'Check for updates';
 
   @override
+  String get settingsSourcesTitle => 'Reading Sources (Pluggable)';
+
+  @override
+  String get settingsSourcesThirdPartyDisabled =>
+      'Third-party sources are disabled in this build (NOSTR/Blossom and official links only).';
+
+  @override
+  String get settingsSourceNativeBadge => 'Native';
+
+  @override
+  String get settingsSourceThirdPartyBadge => 'Third-party';
+
+  @override
   String get diagnosticsTitle => 'App Diagnostics';
+
+  @override
+  String get diagnosticsReadingSources => 'Reading Sources';
 
   @override
   String get diagnosticsSystemSummary => 'System Summary';

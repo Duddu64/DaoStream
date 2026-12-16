@@ -104,7 +104,23 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsCheckUpdates => 'Verificar atualizações';
 
   @override
+  String get settingsSourcesTitle => 'Fontes de Leitura (Plugáveis)';
+
+  @override
+  String get settingsSourcesThirdPartyDisabled =>
+      'Fontes de terceiros desativadas neste build (somente NOSTR/Blossom e links oficiais).';
+
+  @override
+  String get settingsSourceNativeBadge => 'Nativa';
+
+  @override
+  String get settingsSourceThirdPartyBadge => 'Terceiros';
+
+  @override
   String get diagnosticsTitle => 'Diagnóstico do App';
+
+  @override
+  String get diagnosticsReadingSources => 'Fontes de Leitura';
 
   @override
   String get diagnosticsSystemSummary => 'Resumo do Sistema';

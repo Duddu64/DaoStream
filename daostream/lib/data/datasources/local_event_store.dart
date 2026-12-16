@@ -29,6 +29,7 @@ abstract interface class ILocalEventStore {
   bool upsertEvent(NostrEvent event);
 
   UserProfileEntity? getProfile(String pubkey);
+  List<UserProfileEntity> searchProfiles(String query, {int limit = 25});
   RelayListEntity? getRelayList(String pubkey);
   MuteListEntity? getMuteList(String pubkey);
 
@@ -350,6 +351,31 @@ class IndexedLocalEventStore implements ILocalEventStore {
   @override
   UserProfileEntity? getProfile(String pubkey) =>
       _profiles[pubkey.toLowerCase()];
+
+  @override
+  List<UserProfileEntity> searchProfiles(String query, {int limit = 25}) {
+    final q = query.trim().toLowerCase();
+    final matched = <UserProfileEntity>[];
+    for (final profile in _profiles.values) {
+      if (q.isEmpty || _profileMatchesQuery(profile, q)) {
+        matched.add(profile);
+      }
+    }
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    matched.sort(
+      (a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch),
+    );
+    return matched.take(limit).toList(growable: false);
+  }
+
+  bool _profileMatchesQuery(UserProfileEntity p, String q) {
+    if (p.pubKey.toLowerCase().contains(q)) return true;
+    if ((p.displayName ?? '').toLowerCase().contains(q)) return true;
+    if (p.name.toLowerCase().contains(q)) return true;
+    if ((p.nip05 ?? '').toLowerCase().contains(q)) return true;
+    if ((p.about ?? '').toLowerCase().contains(q)) return true;
+    return false;
+  }
 
   @override
   RelayListEntity? getRelayList(String pubkey) =>

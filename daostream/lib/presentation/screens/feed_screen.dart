@@ -7,6 +7,7 @@ import '../../domain/entities/post.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
+import '../controllers/chapter_updates_controller.dart';
 import '../controllers/feed_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/notifications_controller.dart';
@@ -14,8 +15,10 @@ import '../controllers/theme_controller.dart';
 import '../widgets/post_card.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/user_search_sheet.dart';
 import 'messages_screen.dart';
 import 'notifications_screen.dart';
+import 'reader_screen.dart';
 import 'theme_factory_screen.dart';
 import 'work_detail_screen.dart';
 
@@ -163,11 +166,20 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final icons = ref.watch(daoIconsProvider);
     final themeConfig = ref.watch(daoThemeConfigProvider);
     final library = ref.watch(libraryControllerProvider);
+    final chapterUpdates = ref.watch(chapterUpdatesControllerProvider);
     final catalogWorks = ref.watch(catalogWorksProvider).value ?? const [];
 
-    // Combina obras em leitura recente + destaques do catálogo para a faixa estilo Stories
+    // Prioriza nos Stories:
+    // 1. Obras da biblioteca com novos capítulos não lidos (Story automático com badge Cap. X);
+    // 2. Obras em leitura recente;
+    // 3. Destaques do catálogo.
     final highlightWorks = <WorkEntity>[];
     final seenCoords = <String>{};
+    for (final alert in chapterUpdates.alerts) {
+      if (seenCoords.add(alert.work.canonicalKey)) {
+        highlightWorks.add(alert.work);
+      }
+    }
     for (final progress in library.progressByWorkKey.values) {
       final found = library.findWorkByCoordinate(progress.workCoordinate);
       if (found != null && seenCoords.add(found.canonicalKey)) {
@@ -191,6 +203,11 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Buscar usuários',
+            icon: const Icon(Icons.person_search_outlined),
+            onPressed: () => showUserSearchSheet(context),
+          ),
           IconButton(
             tooltip: 'Theme Factory',
             icon: Icon(icons.themeFactory),
@@ -234,14 +251,32 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           constraints: const BoxConstraints(maxWidth: 680),
           child: Column(
             children: [
-              // Faixa horizontal estilo Stories (Novo Post + Continuar Lendo / Destaques)
+              // Faixa horizontal estilo Stories (Novo Post + Novos Capítulos / Destaques)
               _StoriesHighlightsBar(
                 works: highlightWorks.take(12).toList(growable: false),
+                alertsByWorkKey: {
+                  for (final alert in chapterUpdates.alerts)
+                    alert.work.canonicalKey: alert,
+                },
                 ringColors: [
                   themeConfig.primaryColor,
                   themeConfig.secondaryColor,
                 ],
                 onCreatePost: () => _openComposer(context),
+                onOpenChapterAlert: (alert) {
+                  ref
+                      .read(chapterUpdatesControllerProvider.notifier)
+                      .markChapterSeen(alert.chapterCoordKey);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ReaderScreen(
+                        work: alert.work,
+                        chapter: alert.latestChapter,
+                        allChapters: alert.allChapters,
+                      ),
+                    ),
+                  );
+                },
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
@@ -431,20 +466,25 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
 class _StoriesHighlightsBar extends StatelessWidget {
   final List<WorkEntity> works;
+  final Map<String, ChapterUpdateAlert> alertsByWorkKey;
   final List<Color> ringColors;
   final VoidCallback onCreatePost;
+  final ValueChanged<ChapterUpdateAlert> onOpenChapterAlert;
 
   const _StoriesHighlightsBar({
     required this.works,
+    this.alertsByWorkKey = const <String, ChapterUpdateAlert>{},
     required this.ringColors,
     required this.onCreatePost,
+    required this.onOpenChapterAlert,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return SizedBox(
-      height: 92,
+      height: 98,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -468,14 +508,11 @@ class _StoriesHighlightsBar extends StatelessWidget {
                       ),
                       child: CircleAvatar(
                         radius: 24,
-                        backgroundColor: theme.colorScheme.surfaceContainerHigh,
-                        child: Icon(
-                          Icons.add,
-                          color: theme.colorScheme.primary,
-                        ),
+                        backgroundColor: cs.surfaceContainerHigh,
+                        child: Icon(Icons.add, color: cs.primary),
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       'Postar',
                       maxLines: 1,
@@ -489,9 +526,19 @@ class _StoriesHighlightsBar extends StatelessWidget {
           }
 
           final work = works[index - 1];
+          final alert = alertsByWorkKey[work.canonicalKey];
+          final hasNewChapter = alert != null;
+          final badgeText = alert == null
+              ? null
+              : 'Cap. ${alert.latestChapter.chapterNumberRaw}';
+
           return InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () {
+              if (alert != null) {
+                onOpenChapterAlert(alert);
+                return;
+              }
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => WorkDetailScreen(work: work),
@@ -499,39 +546,91 @@ class _StoriesHighlightsBar extends StatelessWidget {
               );
             },
             child: SizedBox(
-              width: 64,
+              width: 68,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(2.5),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: ringColors,
+                  Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      Container(
+                        padding: EdgeInsets.all(hasNewChapter ? 3 : 2.2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: hasNewChapter
+                              ? LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    ringColors.first,
+                                    ringColors.last,
+                                    cs.tertiary,
+                                  ],
+                                )
+                              : LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    ringColors.first.withValues(alpha: 0.65),
+                                    ringColors.last.withValues(alpha: 0.65),
+                                  ],
+                                ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 24,
+                          backgroundColor: cs.surfaceContainerHigh,
+                          foregroundImage: work.coverUrl.isNotEmpty
+                              ? NetworkImage(work.coverUrl)
+                              : null,
+                          child: Icon(
+                            Icons.auto_stories_outlined,
+                            size: 20,
+                            color: cs.primary,
+                          ),
+                        ),
                       ),
-                    ),
-                    child: CircleAvatar(
-                      radius: 24,
-                      backgroundColor: theme.colorScheme.surfaceContainerHigh,
-                      foregroundImage: work.coverUrl.isNotEmpty
-                          ? NetworkImage(work.coverUrl)
-                          : null,
-                      child: Icon(
-                        Icons.auto_stories_outlined,
-                        size: 20,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
+                      if (alert != null)
+                        Positioned(
+                          bottom: -4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: alert.isSeen ? cs.secondary : cs.primary,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: cs.surface,
+                                width: 1.4,
+                              ),
+                            ),
+                            child: Text(
+                              badgeText!,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 9,
+                                height: 1.1,
+                                fontWeight: FontWeight.w800,
+                                color: alert.isSeen
+                                    ? cs.onSecondary
+                                    : cs.onPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Text(
                     work.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: hasNewChapter
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
                   ),
                 ],
               ),

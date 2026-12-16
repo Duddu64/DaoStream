@@ -278,11 +278,41 @@ abstract class AppLocalizations {
   /// **'Verificar atualizações'**
   String get settingsCheckUpdates;
 
+  /// No description provided for @settingsSourcesTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Fontes de Leitura (Plugáveis)'**
+  String get settingsSourcesTitle;
+
+  /// No description provided for @settingsSourcesThirdPartyDisabled.
+  ///
+  /// In pt, this message translates to:
+  /// **'Fontes de terceiros desativadas neste build (somente NOSTR/Blossom e links oficiais).'**
+  String get settingsSourcesThirdPartyDisabled;
+
+  /// No description provided for @settingsSourceNativeBadge.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nativa'**
+  String get settingsSourceNativeBadge;
+
+  /// No description provided for @settingsSourceThirdPartyBadge.
+  ///
+  /// In pt, this message translates to:
+  /// **'Terceiros'**
+  String get settingsSourceThirdPartyBadge;
+
   /// No description provided for @diagnosticsTitle.
   ///
   /// In pt, this message translates to:
   /// **'Diagnóstico do App'**
   String get diagnosticsTitle;
+
+  /// No description provided for @diagnosticsReadingSources.
+  ///
+  /// In pt, this message translates to:
+  /// **'Fontes de Leitura'**
+  String get diagnosticsReadingSources;
 
   /// No description provided for @diagnosticsSystemSummary.
   ///

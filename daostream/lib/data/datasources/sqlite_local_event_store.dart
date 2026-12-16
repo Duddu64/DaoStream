@@ -657,6 +657,37 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
   }
 
   @override
+  List<UserProfileEntity> searchProfiles(String query, {int limit = 25}) {
+    if (_disposed) return const <UserProfileEntity>[];
+    final q = query.trim().toLowerCase();
+    final rows = _db.select(
+      'SELECT raw_json FROM events WHERE kind = ? ORDER BY created_at_ms DESC LIMIT 400',
+      [NostrKinds.metadata],
+    );
+    final seenPubKeys = <String>{};
+    final results = <UserProfileEntity>[];
+    for (final row in rows) {
+      final event = _decodeEventJson(row['raw_json'] as String);
+      if (event == null) continue;
+      final profile = _profileMapper.tryFromNostrEvent(event);
+      if (profile == null) continue;
+      if (!seenPubKeys.add(profile.pubKey)) continue;
+      final matches =
+          q.isEmpty ||
+          profile.pubKey.toLowerCase().contains(q) ||
+          (profile.displayName ?? '').toLowerCase().contains(q) ||
+          profile.name.toLowerCase().contains(q) ||
+          (profile.nip05 ?? '').toLowerCase().contains(q) ||
+          (profile.about ?? '').toLowerCase().contains(q);
+      if (matches) {
+        results.add(profile);
+        if (results.length >= limit) break;
+      }
+    }
+    return results;
+  }
+
+  @override
   RelayListEntity? getRelayList(String pubkey) {
     if (_disposed) return null;
     final event = _loadReplaceableEvent(NostrKinds.relayList, pubkey);

@@ -102,14 +102,14 @@
 - [x] Internacionalização (`gen-l10n` + `l10n.yaml`): PT-BR + EN com seletor persistente em `SettingsScreen` (101/101 testes + `flutter analyze` limpo)
 
 ### M2 — Conteúdo, Relay Próprio & Fontes Plugáveis
-- [ ] Subir `strfry` dedicado (`daostream_policy.py` incluindo `35004`) → `wss://relay.daostream.app` em 1º lugar
-- [ ] Bot Curador priorizando capítulos hospedados + tags `i: mangadex:<uuid>` e painel `/status`
-- [ ] Abstração de fontes plugáveis (`ISource`) para isolar MangaDex e permitir builds sem fontes de terceiros
+- [x] Atualizar política `strfry` (`relay/policy/daostream_policy.py`) incluindo validação estrita do `kind: 35004` (`daostream.theme.v1`) e manter `wss://relay.daostream.app` + `https://blossom.daostream.app` em 1º lugar nos defaults híbridos
+- [ ] Subir stack `strfry` + `blossom-server` em produção (`DaoStreamBot`) e ativar priorização de capítulos hospedados + painel `/status` no bot
+- [x] Abstração de fontes plugáveis (`IChapterSource`, `NostrBlossomChapterSource`, `MangaDexChapterSource`, `ChapterSourceRegistry`) com flag de build `--dart-define=ENABLE_THIRD_PARTY_SOURCES=false`, toggles persistidos em `SettingsScreen` e diagnóstico em `DiagnosticsScreen` (106/106 testes + `flutter analyze` limpo)
 
 ### M3 — Engajamento Social
-- [ ] Stories automáticos de novos capítulos das obras da biblioteca
-- [ ] Notificações locais de novos capítulos (WorkManager)
-- [ ] Busca de usuários, listas públicas compartilháveis e estatísticas de leitura
+- [x] Stories automáticos de novos capítulos das obras da biblioteca (`ChapterUpdatesController` + faixa de Stories com badge `Cap. X` no `FeedScreen` abrindo direto no `ReaderScreen`)
+- [x] Notificações locais de novos capítulos (`local_notification_service.dart` + canal nativo Android `app.daostream/notifications` em `MainActivity.kt` com `POST_NOTIFICATIONS`, categoria **Capítulos** na `NotificationsScreen` e switch em `SettingsScreen`)
+- [x] Busca de usuários (`searchProfiles` no SQLite/memória + NIP-50 remoto + `npub1...` em `UserSearchSheet`), listas públicas NIP-51 compartilháveis (`showShareReadingListSheet`) e estatísticas de leitura (`ReadingStatsCard` no `ProfileScreen`) — 112/112 testes + `flutter analyze` limpo
 
 ### M4 — Distribuição & Sustentabilidade
 - [ ] Definir canais de distribuição (APK direto + F-Droid/Obtainium vs. Play Store conforme posicionamento de fontes)

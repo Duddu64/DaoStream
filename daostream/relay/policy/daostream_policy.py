@@ -3,20 +3,24 @@
 Plugin oficial de writePolicy (JSONL stdin/stdout) para o relay curado DaoStream (strfry).
 
 Regras aplicadas:
-- Aceita kinds do domínio DaoStream (35001 obra, 35002 capítulo, 35003 review) e
-  NIPs essenciais (0, 3, 5, 6, 7, 16, 1059, 1111, 1984, 1985, 9735, 10000, 10002,
-  10050, 10063, 30003, 30023, 30078).
+- Aceita kinds do domínio DaoStream (35001 obra, 35002 capítulo, 35003 review,
+  35004 tema comunitário) e NIPs essenciais (0, 3, 5, 6, 7, 16, 1059, 1111,
+  1984, 1985, 9735, 10000, 10002, 10050, 10063, 30003, 30023, 30078).
+- Valida contrato `daostream.theme.v1` em eventos kind 35004 (exigindo tag `d`,
+  `schema`, `title` e URL `https://` pública caso inclua `wallpaper`/`image`).
 - Para kind 1 (notas curtas), exige hashtag de domínio (manhua/manhwa/manga/webtoon/murim/daostream)
   ou referência `a` para obra `35001:` — eliminando ruído/spam global.
 - Bloqueia eventos futuros (> +15 min), payloads excessivos, pubkeys banidas
   (`blocked_pubkeys.txt`) e coordenadas sob takedown DMCA (`blocked_coords.txt`).
 """
 
+import ipaddress
 import json
 import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 MAX_FUTURE_DRIFT_SECONDS = 900
@@ -45,7 +49,10 @@ ALLOWED_KINDS = {
     35001,  # DaoStream Work
     35002,  # DaoStream Chapter
     35003,  # DaoStream Review
+    35004,  # DaoStream Community Theme (Theme Factory)
 }
+
+KIND_THEME = 35004
 
 DOMAIN_HASHTAGS = {
     "manhua",
@@ -57,6 +64,51 @@ DOMAIN_HASHTAGS = {
     "cultivation",
     "daostream",
 }
+
+
+def _is_public_https_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip(".")
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." in host
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def _first_tag(tags: list, name: str) -> str:
+    for tag in tags:
+        if isinstance(tag, list) and len(tag) >= 2 and tag[0] == name:
+            return str(tag[1]).strip()
+    return ""
+
+
+def _validate_theme_event(tags: list) -> str | None:
+    if not _first_tag(tags, "d"):
+        return "blocked: missing d tag on kind 35004"
+    if _first_tag(tags, "schema") != "daostream.theme.v1":
+        return "blocked: invalid schema tag on kind 35004 (expected daostream.theme.v1)"
+    if not _first_tag(tags, "title"):
+        return "blocked: missing title tag on kind 35004"
+    for url_tag in ("wallpaper", "image"):
+        val = _first_tag(tags, url_tag)
+        if val and not _is_public_https_url(val):
+            return f"blocked: {url_tag} tag on kind 35004 must be a public https:// URL"
+    return None
 
 
 def load_blocklist(filename: str) -> set[str]:
@@ -117,6 +169,12 @@ def evaluate_event(
         if isinstance(tag, list) and len(tag) >= 2 and tag[0] == "a":
             if str(tag[1]).strip().lower() in coord_block:
                 return ("reject", "blocked: referenced content removed via takedown policy")
+
+    if kind == KIND_THEME:
+        err = _validate_theme_event(tags)
+        if err:
+            return ("reject", err)
+        return ("accept", "")
 
     if kind in ALLOWED_KINDS:
         return ("accept", "")
