@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/network.dart';
 import '../../domain/entities/moderation.dart';
+import '../../domain/entities/monetization.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
@@ -10,8 +11,10 @@ import '../controllers/catalog_controller.dart';
 import '../controllers/chapter_updates_controller.dart';
 import '../controllers/feed_controller.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/monetization_controller.dart';
 import '../controllers/notifications_controller.dart';
 import '../controllers/theme_controller.dart';
+import '../widgets/native_ad_card.dart';
 import '../widgets/post_card.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/skeleton_loader.dart';
@@ -167,6 +170,11 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final themeConfig = ref.watch(daoThemeConfigProvider);
     final library = ref.watch(libraryControllerProvider);
     final chapterUpdates = ref.watch(chapterUpdatesControllerProvider);
+    final monetization = ref.watch(monetizationControllerProvider);
+    final feedAds = monetization.shouldShowAds
+        ? monetization.adsFor(AdPlacement.feedInline)
+        : const <NativeAdItem>[];
+    final adFrequency = monetization.entitlement.adFrequencyPosts;
     final catalogWorks = ref.watch(catalogWorksProvider).value ?? const [];
 
     // Prioriza nos Stories:
@@ -440,7 +448,11 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                           }
 
                           final post = posts[index];
-                          return Padding(
+                          final showAdAfter =
+                              feedAds.isNotEmpty &&
+                              adFrequency > 0 &&
+                              (index + 1) % adFrequency == 0;
+                          final postWidget = Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: PostCard(
                               key: ValueKey(post.id),
@@ -449,6 +461,16 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                                   _muteAuthor(context, post.authorPubKey),
                               onReport: () => _reportPost(context, post),
                             ),
+                          );
+                          if (!showAdAfter) return postWidget;
+                          final adIndex = ((index + 1) ~/ adFrequency - 1) %
+                              feedAds.length;
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              postWidget,
+                              NativeAdCard(ad: feedAds[adIndex]),
+                            ],
                           );
                         },
                       ),

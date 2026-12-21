@@ -1,0 +1,25 @@
+name = "daostream-gateway"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Crie o banco D1 gratuito com:
+#   npx wrangler d1 create daostream-gateway-db
+# Depois cole o database_id retornado abaixo:
+[[d1_databases]]
+binding = "DB"
+database_name = "daostream-gateway-db"
+database_id = "8f96a0cb-386c-4cdd-8b93-52d40c2e75c7"
+
+[vars]
+AD_FREQUENCY_POSTS = "6"
+ACTIVE_CATALOG_KID = "2026-12"
+MP_PLUS_PRICE_BRL = "9.90"
+MP_PRO_PRICE_BRL = "19.90"
+
+# Secrets (NUNCA commite no git — cadastre via `npx wrangler secret put <NOME>`):
+# - CATALOG_KEYS_JSON       ex.: {"2026-12":"<32-bytes-base64>","vip-2026-12":"<32-bytes-base64>"}
+# - MP_ACCESS_TOKEN         Access Token de produção (ou teste) do Mercado Pago Checkout Pro
+# - MP_WEBHOOK_SECRET       Chave secreta do Webhook no painel Mercado Pago Developers (HMAC x-signature)
+# - PAYMENT_WEBHOOK_SECRET  segredo compartilhado para /v1/webhooks/payment (manual/fallback)
+# - CHECKOUT_PLUS_URL       (opcional) fallback de link estático se MP_ACCESS_TOKEN não estiver definido
+# - CHECKOUT_PRO_URL        (opcional) fallback de link estático para o plano Pro

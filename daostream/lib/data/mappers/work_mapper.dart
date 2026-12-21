@@ -1,5 +1,6 @@
 import 'package:dart_nostr/dart_nostr.dart';
 
+import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/nostr/imeta_parser.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
@@ -7,8 +8,13 @@ import '../../domain/entities/genre.dart';
 import '../../domain/entities/genre_taxonomy.dart';
 import '../../domain/entities/work.dart';
 
-/// Mapper bidirecional para obras (`kind: 35001` — `daostream.work.v1`).
+/// Mapper bidirecional para obras (`kind: 35001` — `daostream.work.v1`),
+/// com suporte transparente a envelopes cifrados (`enc: daostream.aes256gcm.v1`).
 class WorkMapper {
+  final CatalogKeyRing? _keyRing;
+
+  WorkMapper({CatalogKeyRing? keyRing}) : _keyRing = keyRing;
+
   WorkEntity? tryFromNostrEvent(NostrEvent event) {
     final id = event.id;
     final createdAt = event.createdAt;
@@ -18,6 +24,30 @@ class WorkMapper {
         !isValidHex64(id) ||
         !isValidHex64(event.pubkey)) {
       return null;
+    }
+
+    final rawTags = event.tags ?? const <List<String>>[];
+    var effectiveTags = rawTags;
+    var effectiveContent = event.content ?? '';
+
+    if (CatalogEnvelopeCrypto.isEncryptedTags(rawTags)) {
+      final keyRing = _keyRing;
+      if (keyRing == null) return null;
+      final dTagPublic = _firstTagValue(rawTags, 'd');
+      if (dTagPublic.isEmpty) return null;
+      final decrypted = CatalogEnvelopeCrypto.tryDecryptJson(
+        envelopeJson: effectiveContent,
+        keyRing: keyRing,
+        kind: NostrKinds.daoStreamWork,
+        pubKeyHex: event.pubkey,
+        dTag: dTagPublic,
+      );
+      if (decrypted == null) return null;
+      final secretTags = _extractDecryptedTags(decrypted['tags']);
+      effectiveTags = <List<String>>[...rawTags, ...secretTags];
+      effectiveContent = decrypted['content'] is String
+          ? decrypted['content'] as String
+          : '';
     }
 
     var dTag = '';
@@ -43,7 +73,7 @@ class WorkMapper {
     final externalIds = <ExternalId>[];
     final officialLinks = <String>[];
 
-    for (final tag in event.tags ?? const <List<String>>[]) {
+    for (final tag in effectiveTags) {
       if (tag.isEmpty) continue;
       final key = tag[0];
       final value = tag.length > 1 ? tag[1].trim() : '';
@@ -166,8 +196,8 @@ class WorkMapper {
       releaseYear: releaseYear,
       authors: List.unmodifiable(authors),
       artists: List.unmodifiable(artists),
-      summary: summary.isEmpty ? (event.content ?? '') : summary,
-      extendedSynopsis: event.content ?? '',
+      summary: summary.isEmpty ? effectiveContent : summary,
+      extendedSynopsis: effectiveContent,
       cover: coverAsset,
       genres: List.unmodifiable(genres),
       freeTags: List.unmodifiable(freeTags),
@@ -216,6 +246,26 @@ class WorkMapper {
       ],
     ];
     return tags;
+  }
+
+  String _firstTagValue(List<List<String>> tags, String name) {
+    for (final tag in tags) {
+      if (tag.length >= 2 && tag[0] == name && tag[1].trim().isNotEmpty) {
+        return tag[1].trim();
+      }
+    }
+    return '';
+  }
+
+  List<List<String>> _extractDecryptedTags(Object? raw) {
+    if (raw is! List) return const <List<String>>[];
+    final parsed = <List<String>>[];
+    for (final item in raw) {
+      if (item is List) {
+        parsed.add(item.map((e) => '$e').toList(growable: false));
+      }
+    }
+    return parsed;
   }
 
   WorkType _parseWorkType(String raw) {

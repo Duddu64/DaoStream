@@ -63,6 +63,9 @@ abstract interface class ILocalEventStore {
 
   String exportSnapshotJson();
   int importSnapshotJson(String rawJson);
+  /// Reprojeta obras (`35001`) e capítulos (`35002`) já persistidos localmente
+  /// (ex.: após carregar chaves `AES-256-GCM` do Gateway para envelopes cifrados).
+  int reindexCatalogEvents();
   void clear();
 }
 
@@ -627,6 +630,19 @@ class IndexedLocalEventStore implements ILocalEventStore {
     }
 
     return imported;
+  }
+
+  @override
+  int reindexCatalogEvents() {
+    var count = 0;
+    for (final event in _eventsById.values) {
+      if (event.kind == NostrKinds.daoStreamWork ||
+          event.kind == NostrKinds.daoStreamChapter) {
+        _projectEvent(event);
+        count++;
+      }
+    }
+    return count;
   }
 
   @override

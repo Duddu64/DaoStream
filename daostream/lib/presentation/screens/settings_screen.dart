@@ -20,6 +20,8 @@ import '../widgets/relay_manager_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'diagnostics_screen.dart';
 import 'downloads_screen.dart';
+import 'plans_screen.dart';
+import 'support_creators_screen.dart';
 import 'theme_factory_screen.dart';
 
 /// Central de Configurações técnicas do DaoStream:
@@ -662,6 +664,51 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const SizedBox(height: 16),
               _AppUpdatesCard(repoName: config.updateGithubRepo),
+              const SizedBox(height: 16),
+              Card(
+                child: ListTile(
+                  leading: Icon(
+                    Icons.workspace_premium_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'DaoStream Plus & Remover Anúncios',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Compare planos Gratuito, Plus e Pro (Pix e Cartão via Mercado Pago)',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PlansScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.bolt_rounded, color: Colors.amber),
+                  title: const Text(
+                    'Apoiar Criadores via Zaps (NIP-57)',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Envie Zaps Lightning diretamente para autores e tradutores da rede',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SupportCreatorsScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ],
           ),
         ),

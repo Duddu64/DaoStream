@@ -1,3 +1,4 @@
+import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/observability/app_logger.dart';
 import 'cache_persistence.dart';
 import 'local_event_store.dart';
@@ -14,9 +15,11 @@ IManagedLocalEventStore createDefaultLocalEventStore({
   Duration flushDebounce = const Duration(seconds: 2),
   String dbFileName = 'daostream_events_v1.sqlite',
   AppLogger? logger,
+  CatalogKeyRing? keyRing,
 }) => impl.createPlatformLocalEventStore(
   legacyJsonPersistence: legacyJsonPersistence,
   flushDebounce: flushDebounce,
   dbFileName: dbFileName,
   logger: logger,
+  keyRing: keyRing,
 );

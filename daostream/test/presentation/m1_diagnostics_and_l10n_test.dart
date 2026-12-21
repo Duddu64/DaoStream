@@ -1,4 +1,5 @@
 import 'package:daostream/core/config/app_config.dart';
+import 'package:daostream/core/crypto/catalog_envelope_crypto.dart';
 import 'package:daostream/core/observability/app_logger.dart';
 import 'package:daostream/core/observability/relay_telemetry.dart';
 import 'package:daostream/core/providers/network.dart';
@@ -94,6 +95,10 @@ void main() {
         ..recordEventAccepted();
 
       final store = SqliteFtsLocalEventStore.inMemory(logger: logger);
+      final keyRing = CatalogKeyRing(
+        initialKeys: {'2026-12': Uint8List.fromList(List<int>.filled(32, 9))},
+        activeKeyId: '2026-12',
+      );
       addTearDown(() {
         telemetry.dispose();
         store.dispose();
@@ -120,8 +125,10 @@ void main() {
                 envName: 'dev',
                 relaysCsv: 'wss://relay.daostream.app',
                 blossomCsv: 'https://blossom.daostream.app',
+                gatewayApiUrl: 'https://daostream-gateway.dao-do-stream.workers.dev',
               ),
             ),
+            catalogKeyRingProvider.overrideWithValue(keyRing),
             appLoggerProvider.overrideWithValue(logger),
             relayTelemetryProvider.overrideWithValue(telemetry),
             persistentLocalEventStoreProvider.overrideWithValue(store),
@@ -142,7 +149,14 @@ void main() {
 
       expect(find.text('Diagnóstico do App'), findsOneWidget);
       expect(find.text('Resumo do Sistema'), findsOneWidget);
+      expect(find.text('Gateway & Catálogo Cifrado'), findsOneWidget);
+      expect(find.text('2026-12'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('wss://relay.daostream.app'), 300);
       expect(find.text('wss://relay.daostream.app'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('https://blossom.daostream.app'),
+        300,
+      );
       expect(find.text('https://blossom.daostream.app'), findsOneWidget);
 
       await tester.scrollUntilVisible(
@@ -166,6 +180,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(copiedClipboard, isNotNull);
       expect(copiedClipboard, contains('# DaoStream Diagnostic Report'));
+      expect(copiedClipboard, contains('## Gateway & Catalog Crypto'));
+      expect(copiedClipboard, contains('active=2026-12'));
       expect(copiedClipboard, contains('wss://relay.daostream.app'));
       expect(copiedClipboard, contains('https://blossom.daostream.app'));
       expect(copiedClipboard, contains('## Reading Sources'));

@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/observability/app_logger.dart';
 import '../../core/observability/relay_telemetry.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/chapter_page_resolver.dart';
 import '../../domain/entities/relay_status.dart';
 import '../../l10n/l10n.dart';
+import '../controllers/monetization_controller.dart';
 import '../controllers/offline_download_controller.dart';
 import '../controllers/update_controller.dart';
 
@@ -66,6 +68,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     required int downloadedChapters,
     required int offlineBytes,
     required ChapterSourceRegistry sourceRegistry,
+    required MonetizationState monetization,
+    required CatalogKeyRing keyRing,
     required List<LogEntry> entries,
   }) {
     final buf = StringBuffer()
@@ -77,6 +81,18 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       ..writeln('Storage Engine: $storageEngine (${_formatBytes(_dbSizeBytes)})')
       ..writeln(
         'Offline Downloads: $downloadedChapters chapter(s) (${_formatBytes(offlineBytes)})',
+      )
+      ..writeln('')
+      ..writeln('## Gateway & Catalog Crypto')
+      ..writeln('Gateway URL: ${config.gatewayApiUrl ?? 'disabled'}')
+      ..writeln(
+        'Plan: ${monetization.entitlement.tier.name} '
+        '(ads=${monetization.shouldShowAds}, auth=${monetization.authenticatedSession})',
+      )
+      ..writeln(
+        'Catalog Keys: ${keyRing.keyIds.length} loaded '
+        '(active=${monetization.activeCatalogKeyId ?? keyRing.activeKeyId ?? 'none'}, '
+        'ids=[${keyRing.keyIds.join(', ')}])',
       )
       ..writeln('')
       ..writeln('## Relays (${telemetry.connectedRelayCount}/${config.bootstrapRelays.length} connected)')
@@ -144,6 +160,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     required int downloadedChapters,
     required int offlineBytes,
     required ChapterSourceRegistry sourceRegistry,
+    required MonetizationState monetization,
+    required CatalogKeyRing keyRing,
     required List<LogEntry> entries,
   }) async {
     final report = _buildDiagnosticReport(
@@ -154,6 +172,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       downloadedChapters: downloadedChapters,
       offlineBytes: offlineBytes,
       sourceRegistry: sourceRegistry,
+      monetization: monetization,
+      keyRing: keyRing,
       entries: entries,
     );
     await Clipboard.setData(ClipboardData(text: report));
@@ -178,6 +198,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     final store = ref.watch(persistentLocalEventStoreProvider);
     final downloads = ref.watch(offlineDownloadControllerProvider);
     final sourceRegistry = ref.watch(chapterSourceRegistryProvider);
+    final monetization = ref.watch(monetizationControllerProvider);
+    final keyRing = ref.watch(catalogKeyRingProvider);
     final logger = ref.watch(appLoggerProvider);
     final allEntries = logger.recentEntries;
     final filtered = _filteredEntries(allEntries);
@@ -207,6 +229,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               downloadedChapters: downloads.totalDownloadedChapters,
               offlineBytes: downloads.totalDownloadedBytes,
               sourceRegistry: sourceRegistry,
+              monetization: monetization,
+              keyRing: keyRing,
               entries: allEntries.reversed.toList(growable: false),
             ),
           ),
@@ -276,12 +300,111 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                                 downloads.totalDownloadedChapters,
                             offlineBytes: downloads.totalDownloadedBytes,
                             sourceRegistry: sourceRegistry,
+                            monetization: monetization,
+                            keyRing: keyRing,
                             entries: allEntries.reversed.toList(
                               growable: false,
                             ),
                           ),
                           icon: const Icon(Icons.copy_all_outlined, size: 18),
                           label: Text(l10n.diagnosticsCopyReport),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.vpn_key_outlined, color: cs.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Gateway & Catálogo Cifrado',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Chip(
+                            label: Text(
+                              monetization.entitlement.tier.displayName,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _InfoRow(
+                        label: 'Endpoint',
+                        value: config.gatewayApiUrl ?? 'Desativado',
+                      ),
+                      _InfoRow(
+                        label: 'Sessão NIP-98',
+                        value: monetization.authenticatedSession
+                            ? 'Autenticada'
+                            : 'Anônima',
+                      ),
+                      _InfoRow(
+                        label: 'Anúncios',
+                        value: monetization.shouldShowAds
+                            ? 'Ativos (Free)'
+                            : 'Desativados',
+                      ),
+                      _InfoRow(
+                        label: 'Chave AES-256 ativa',
+                        value:
+                            monetization.activeCatalogKeyId ??
+                            keyRing.activeKeyId ??
+                            'Nenhuma',
+                      ),
+                      _InfoRow(
+                        label: 'Chaves carregadas',
+                        value: keyRing.keyIds.isEmpty
+                            ? '0'
+                            : '${keyRing.keyIds.length} (${keyRing.keyIds.join(', ')})',
+                      ),
+                      if (monetization.errorMessage != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          monetization.errorMessage!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: monetization.isSyncing
+                              ? null
+                              : () => ref
+                                    .read(
+                                      monetizationControllerProvider.notifier,
+                                    )
+                                    .syncSession(),
+                          icon: monetization.isSyncing
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.sync, size: 18),
+                          label: Text(
+                            monetization.isSyncing
+                                ? 'Sincronizando Gateway...'
+                                : 'Sincronizar Gateway',
+                          ),
                         ),
                       ),
                     ],

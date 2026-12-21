@@ -90,13 +90,13 @@ abstract final class DaoStreamCurators {
 abstract final class NostrRelayConfig {
   static const String _envRelays = String.fromEnvironment('NOSTR_RELAYS');
 
-  /// Lista híbrida padrão com a infraestrutura privada do DaoStream em 1º lugar
-  /// (`wss://relay.daostream.app`) + fallback público durante a migração.
-  /// Pode ser sobrescrita via `--dart-define=NOSTR_RELAYS=wss://...`.
+  /// Lista padrão de relays públicos ativos (rápidos e 24/7).
+  /// Quando o relay privado dedicado estiver publicado no DNS, sobrescreva via
+  /// `--dart-define=NOSTR_RELAYS=wss://seu-relay.tld,wss://relay.primal.net`.
   static const List<String> defaultRelays = <String>[
-    'wss://relay.daostream.app',
     'wss://relay.primal.net',
     'wss://nos.lol',
+    'wss://nostr.mom',
   ];
 
   static List<String> resolveBootstrapRelays() {

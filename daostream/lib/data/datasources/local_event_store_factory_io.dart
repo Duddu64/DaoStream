@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/observability/app_logger.dart';
+import '../mappers/chapter_mapper.dart';
+import '../mappers/work_mapper.dart';
 import 'cache_persistence.dart';
 import 'cache_persistence_io.dart';
 import 'local_event_store.dart';
@@ -12,6 +15,7 @@ IManagedLocalEventStore createPlatformLocalEventStore({
   Duration flushDebounce = const Duration(seconds: 2),
   String dbFileName = 'daostream_events_v1.sqlite',
   AppLogger? logger,
+  CatalogKeyRing? keyRing,
 }) {
   try {
     if (legacyJsonPersistence is FileCachePersistence) {
@@ -23,6 +27,7 @@ IManagedLocalEventStore createPlatformLocalEventStore({
         dbPath,
         legacyJsonPersistence: legacyJsonPersistence,
         logger: logger,
+        keyRing: keyRing,
       );
     }
 
@@ -31,6 +36,7 @@ IManagedLocalEventStore createPlatformLocalEventStore({
     return SqliteFtsLocalEventStore.inMemory(
       legacyJsonPersistence: legacyJsonPersistence,
       logger: logger,
+      keyRing: keyRing,
     );
   } catch (error) {
     logger?.warning(
@@ -39,6 +45,10 @@ IManagedLocalEventStore createPlatformLocalEventStore({
       error: error,
     );
     return PersistentLocalEventStore(
+      delegate: IndexedLocalEventStore(
+        workMapper: WorkMapper(keyRing: keyRing),
+        chapterMapper: ChapterMapper(keyRing: keyRing),
+      ),
       persistence: legacyJsonPersistence,
       flushDebounce: flushDebounce,
       logger: logger,

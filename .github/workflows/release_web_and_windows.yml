@@ -1,0 +1,145 @@
+name: Release Web & Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de release opcional (ex.: v0.3.0). Se vazio, gera apenas artifacts.'
+        required: false
+        default: ''
+      base_href:
+        description: 'Base href do build Web (ex.: /DaoStream/ para GitHub Pages ou / para domínio próprio)'
+        required: false
+        default: '/DaoStream/'
+      deploy_pages:
+        description: 'Publicar o build Web no GitHub Pages (requer Pages habilitado no repositório)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: daostream
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Web (release)
+        env:
+          BASE_HREF: ${{ github.event.inputs.base_href || '/DaoStream/' }}
+        run: flutter build web --release --dart-define=APP_ENV=prod --base-href "$BASE_HREF"
+
+      - name: Package Web bundle & SHA-256
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p release_assets
+          (cd build/web && zip -r "../../release_assets/daostream-${RELEASE_TAG}-web.zip" .)
+          (cd release_assets && sha256sum "daostream-${RELEASE_TAG}-web.zip" > SHA256SUMS-web.txt)
+
+      - name: Upload Web workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daostream-web
+          path: |
+            daostream/release_assets/*-web.zip
+            daostream/release_assets/SHA256SUMS-web.txt
+
+      - name: Upload GitHub Pages artifact (opt-in)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_pages == true }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: daostream/build/web
+
+      - name: Attach Web bundle to GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          files: |
+            daostream/release_assets/*-web.zip
+            daostream/release_assets/SHA256SUMS-web.txt
+
+  deploy-pages:
+    needs: build-web
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_pages == true }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: daostream
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Windows x64 (release)
+        run: flutter build windows --release --dart-define=APP_ENV=prod
+
+      - name: Package Windows x64 bundle & SHA-256
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release_assets | Out-Null
+          $zipName = "daostream-$($env:RELEASE_TAG)-windows-x64.zip"
+          $zipPath = Join-Path "release_assets" $zipName
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Set-Content -Path "release_assets\SHA256SUMS-windows.txt" -Encoding ascii
+
+      - name: Upload Windows workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daostream-windows-x64
+          path: |
+            daostream/release_assets/*-windows-x64.zip
+            daostream/release_assets/SHA256SUMS-windows.txt
+
+      - name: Attach Windows bundle to GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          files: |
+            daostream/release_assets/*-windows-x64.zip
+            daostream/release_assets/SHA256SUMS-windows.txt

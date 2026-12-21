@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../data/services/local_file_reader.dart';
 import '../../data/services/wallpaper_storage.dart';
+import '../controllers/monetization_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_factory.dart';
 import '../widgets/community_theme_store_tab.dart';
 import '../widgets/theme_wallpaper_backdrop.dart';
+import 'plans_screen.dart';
 
 /// Loja e Estúdio de Temas do DaoStream (**Theme Factory**).
 ///
@@ -237,10 +239,44 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
     }
   }
 
+  Future<void> _showThemePlusDialog(String featureName) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Recurso do DaoStream Plus'),
+        content: Text(
+          '$featureName faz parte do Theme Factory completo para apoiadores Plus/Pro (além de remover todos os anúncios). '
+          'A leitura e os downloads offline continuam sempre ilimitados.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Agora não'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const PlansScreen()),
+              );
+            },
+            icon: const Icon(Icons.workspace_premium_outlined, size: 16),
+            label: const Text('Ver planos'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final config = ref.watch(daoThemeConfigProvider);
     final notifier = ref.read(daoThemeConfigProvider.notifier);
+    final entitlement = ref.watch(
+      monetizationControllerProvider.select((s) => s.entitlement),
+    );
+    final hasFullThemeFactory =
+        entitlement.isPaid && entitlement.tier.unlocksFullThemeFactory;
     final theme = Theme.of(context);
 
     return DefaultTabController(
@@ -511,7 +547,11 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
                           FilledButton.tonalIcon(
                             onPressed: _pickingImage
                                 ? null
-                                : _pickWallpaperFromDevice,
+                                : (hasFullThemeFactory
+                                      ? _pickWallpaperFromDevice
+                                      : () => _showThemePlusDialog(
+                                          'Wallpaper customizado da galeria',
+                                        )),
                             icon: _pickingImage
                                 ? const SizedBox(
                                     width: 14,
@@ -520,13 +560,35 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const Icon(Icons.photo_library_outlined, size: 18),
-                            label: const Text('Escolher da galeria'),
+                                : Icon(
+                                    hasFullThemeFactory
+                                        ? Icons.photo_library_outlined
+                                        : Icons.lock_outline,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              hasFullThemeFactory
+                                  ? 'Escolher da galeria'
+                                  : 'Escolher da galeria (Plus)',
+                            ),
                           ),
                           OutlinedButton.icon(
-                            onPressed: _openNetworkWallpaperDialog,
-                            icon: const Icon(Icons.link, size: 18),
-                            label: const Text('URL https://'),
+                            onPressed: hasFullThemeFactory
+                                ? _openNetworkWallpaperDialog
+                                : () => _showThemePlusDialog(
+                                    'Wallpaper customizado via URL',
+                                  ),
+                            icon: Icon(
+                              hasFullThemeFactory
+                                  ? Icons.link
+                                  : Icons.lock_outline,
+                              size: 18,
+                            ),
+                            label: Text(
+                              hasFullThemeFactory
+                                  ? 'URL https://'
+                                  : 'URL https:// (Plus)',
+                            ),
                           ),
                         ],
                       ),

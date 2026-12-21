@@ -7,7 +7,9 @@ import 'core/config/app_config.dart';
 import 'core/performance/image_memory_tuning.dart';
 import 'core/providers/network.dart';
 import 'l10n/l10n.dart';
+import 'presentation/controllers/auth_controller.dart';
 import 'presentation/controllers/library_controller.dart';
+import 'presentation/controllers/monetization_controller.dart';
 import 'presentation/controllers/offline_download_controller.dart';
 import 'presentation/controllers/preferences_controller.dart';
 import 'presentation/controllers/theme_controller.dart';
@@ -38,10 +40,25 @@ class _MainAppState extends ConsumerState<MainApp> {
     unawaited(ref.read(persistentLocalEventStoreProvider).hydrate());
     unawaited(ref.read(libraryControllerProvider.notifier).hydrateFromLocal());
     unawaited(ref.read(offlineDownloadControllerProvider.notifier).hydrate());
+    unawaited(ref.read(monetizationControllerProvider.notifier).syncSession());
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<AuthSessionState>>(authControllerProvider, (
+      previous,
+      next,
+    ) {
+      if (!next.hasValue) return;
+      final prevPk = previous?.value?.pubKeyHex;
+      final nextPk = next.value?.pubKeyHex;
+      if (prevPk != nextPk) {
+        unawaited(
+          ref.read(monetizationControllerProvider.notifier).syncSession(),
+        );
+      }
+    });
+
     final themeConfig = ref.watch(daoThemeConfigProvider);
     final localeCode = ref.watch(
       appPreferencesProvider.select((p) => p.localeCode),

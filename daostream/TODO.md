@@ -112,6 +112,7 @@
 - [x] Busca de usuários (`searchProfiles` no SQLite/memória + NIP-50 remoto + `npub1...` em `UserSearchSheet`), listas públicas NIP-51 compartilháveis (`showShareReadingListSheet`) e estatísticas de leitura (`ReadingStatsCard` no `ProfileScreen`) — 112/112 testes + `flutter analyze` limpo
 
 ### M4 — Distribuição & Sustentabilidade
-- [ ] Definir canais de distribuição (APK direto + F-Droid/Obtainium vs. Play Store conforme posicionamento de fontes)
-- [ ] Página de apoio via Zaps (NIP-57) para criadores e projeto
-- [ ] Builds automatizados Windows (MSIX) e Web hospedada
+- [x] Arquitetura híbrida de monetização e catálogo exclusivo em relays públicos: envelope autenticado **AES-256-GCM** (`catalog_envelope_crypto.dart` + `WorkMapper`/`ChapterMapper` + `reindexCatalogEvents()` no SQLite), cliente **NIP-98** (`gateway_session_service.dart` + `IAdProvider`), `MonetizationController` (com re-sync automático após login/troca de conta), `NativeAdCard` / `ReaderEndAdBanner` (desativados automaticamente para assinantes), `PlansScreen` (Gratuito / Plus / Pro), card de Gateway em `DiagnosticsScreen` e backend serverless gratuito em `cloudflare-worker/` (Cloudflare Workers + D1 + verificação BIP-340 Schnorr + **Mercado Pago Checkout Pro & Webhook HMAC-SHA256**)
+- [x] Definir canais de distribuição (APK direto assinado via GitHub Releases + auto-update in-app + bundles Web/Windows; Play Store opcional futura com `ENABLE_THIRD_PARTY_SOURCES=false`)
+- [x] Página de apoio via Zaps (NIP-57) 100% direto para criadores (`SupportCreatorsScreen` acessível por `PlansScreen` e `SettingsScreen`)
+- [x] Builds automatizados Windows x64 e Web (`.github/workflows/release_web_and_windows.yml` com artifacts, SHA-256, anexação à GitHub Release e deploy opt-in no GitHub Pages)

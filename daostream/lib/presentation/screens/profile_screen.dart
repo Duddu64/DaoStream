@@ -8,6 +8,7 @@ import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/follow_controller.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/monetization_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/user_profile_controller.dart';
@@ -112,6 +113,11 @@ class ProfileScreen extends ConsumerWidget {
         final profile = ref.watch(profileByPubKeyProvider(pubKeyHex)).value;
         final followState = ref.watch(followControllerProvider);
         final libraryState = ref.watch(libraryControllerProvider);
+        final entitlement = ref.watch(
+          monetizationControllerProvider.select((s) => s.entitlement),
+        );
+        final isSupporter =
+            entitlement.isPaid && entitlement.tier.hasSupporterBadge;
         final worksAsync = ref.watch(userWorksProvider(pubKeyHex));
         final works = worksAsync.value ?? const <WorkEntity>[];
 
@@ -207,11 +213,50 @@ class ProfileScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Text(
-                          displayName,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              displayName,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (isSupporter)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [cs.primary, cs.secondary],
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.workspace_premium_rounded,
+                                      size: 13,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Apoiador ${entitlement.tier.name.toUpperCase()}',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
                         if (profile?.nip05 != null &&
                             profile!.nip05!.trim().isNotEmpty) ...[

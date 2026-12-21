@@ -132,6 +132,9 @@ class PersistentLocalEventStore implements IManagedLocalEventStore {
   int importSnapshotJson(String rawJson) => _delegate.importSnapshotJson(rawJson);
 
   @override
+  int reindexCatalogEvents() => _delegate.reindexCatalogEvents();
+
+  @override
   List<ChapterEntity> getChaptersForWork(
     AddressableCoordinate workCoordinate, {
     String? language,

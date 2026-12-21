@@ -78,6 +78,7 @@ class NostrDataSource implements INostrDataSource {
     return _initFuture ??= _nostr.services.relays
         .init(
           relaysUrl: targetRelays,
+          connectionTimeout: const Duration(seconds: 6),
           retryOnError: true,
           retryOnClose: true,
           ignoreConnectionException: true,

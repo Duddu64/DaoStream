@@ -5,6 +5,8 @@ import '../../data/datasources/cache_persistence.dart';
 import '../../data/datasources/local_event_store.dart';
 import '../../data/datasources/local_event_store_factory.dart';
 import '../../data/datasources/nostr_data_source.dart';
+import '../../data/mappers/chapter_mapper.dart';
+import '../../data/mappers/work_mapper.dart';
 import '../../data/repositories/feed.dart';
 import '../../data/repositories/interaction_repository.dart';
 import '../../data/repositories/library_repository.dart';
@@ -24,6 +26,7 @@ import '../../domain/repositories/profile_repository.dart';
 import '../../domain/repositories/theme_store_repository.dart';
 import '../../domain/repositories/work_repository.dart';
 import '../config/app_config.dart';
+import '../crypto/catalog_envelope_crypto.dart';
 import '../nostr/nostr_event_validator.dart';
 import '../observability/app_logger.dart';
 import '../observability/relay_telemetry.dart';
@@ -36,6 +39,10 @@ final appLoggerProvider = Provider<AppLogger>((ref) {
   final config = ref.read(appConfigProvider);
   return AppLogger(verbose: config.enableVerboseLogs);
 });
+
+final catalogKeyRingProvider = Provider<CatalogKeyRing>(
+  (ref) => CatalogKeyRing(),
+);
 
 final relayTelemetryProvider = Provider<RelayTelemetry>((ref) {
   final config = ref.read(appConfigProvider);
@@ -63,6 +70,7 @@ final persistentLocalEventStoreProvider = Provider<IManagedLocalEventStore>((
     legacyJsonPersistence: ref.read(cachePersistenceProvider),
     flushDebounce: config.cacheFlushDebounce,
     logger: ref.read(appLoggerProvider),
+    keyRing: ref.read(catalogKeyRingProvider),
   );
   ref.onDispose(store.dispose);
   return store;
@@ -127,9 +135,12 @@ final profileRepositoryProvider = Provider<IProfileRepository>((ref) {
 });
 
 final workRepositoryProvider = Provider<IWorkRepository>((ref) {
+  final keyRing = ref.read(catalogKeyRingProvider);
   return WorkRepository(
     nostrDataSource: ref.read(nostrDataSourceProvider),
     localStore: ref.read(localEventStoreProvider),
+    workMapper: WorkMapper(keyRing: keyRing),
+    chapterMapper: ChapterMapper(keyRing: keyRing),
   );
 });
 

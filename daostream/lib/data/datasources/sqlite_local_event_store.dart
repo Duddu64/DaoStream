@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dart_nostr/dart_nostr.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/observability/app_logger.dart';
@@ -85,12 +86,15 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
   factory SqliteFtsLocalEventStore.inMemory({
     ICachePersistence? legacyJsonPersistence,
     AppLogger? logger,
+    CatalogKeyRing? keyRing,
   }) {
     final db = sqlite3.openInMemory();
     return SqliteFtsLocalEventStore._(
       db: db,
       legacyJsonPersistence: legacyJsonPersistence,
       logger: logger,
+      workMapper: WorkMapper(keyRing: keyRing),
+      chapterMapper: ChapterMapper(keyRing: keyRing),
     );
   }
 
@@ -99,6 +103,7 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
     String dbFilePath, {
     ICachePersistence? legacyJsonPersistence,
     AppLogger? logger,
+    CatalogKeyRing? keyRing,
   }) {
     final file = File(dbFilePath);
     if (!file.parent.existsSync()) {
@@ -110,6 +115,8 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
       dbFilePath: dbFilePath,
       legacyJsonPersistence: legacyJsonPersistence,
       logger: logger,
+      workMapper: WorkMapper(keyRing: keyRing),
+      chapterMapper: ChapterMapper(keyRing: keyRing),
     );
   }
 
@@ -1021,6 +1028,32 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
     }
 
     return imported;
+  }
+
+  @override
+  int reindexCatalogEvents() {
+    if (_disposed) return 0;
+    final rows = _db.select(
+      'SELECT id, raw_json FROM events WHERE kind IN (?, ?)',
+      [NostrKinds.daoStreamWork, NostrKinds.daoStreamChapter],
+    );
+    if (rows.isEmpty) return 0;
+    var reindexed = 0;
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      for (final row in rows) {
+        final id = row['id'] as String;
+        final event = _decodeEventJson(row['raw_json'] as String);
+        if (event == null) continue;
+        _projectEventInTx(event, id);
+        reindexed++;
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+    return reindexed;
   }
 
   @override

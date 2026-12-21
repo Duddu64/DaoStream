@@ -267,17 +267,23 @@ class _SignedOutAuth extends AuthController {
 }
 
 void main() {
-  test('Default hybrid relays & Blossom servers prioritize private DaoStream stack and recognize official bot curator', () {
+  test('Default relays & Blossom servers use active public endpoints with custom override support and official curator', () {
     expect(NostrRelayConfig.defaultRelays, const [
-      'wss://relay.daostream.app',
       'wss://relay.primal.net',
       'wss://nos.lol',
+      'wss://nostr.mom',
     ]);
     expect(AppConfig.defaultBlossomServers, const [
-      'https://blossom.daostream.app',
       'https://blossom.primal.net',
       'https://cdn.satellite.earth',
     ]);
+    final custom = AppConfig.fromValues(
+      envName: 'prod',
+      relaysCsv: 'wss://relay.daostream.app,wss://relay.primal.net',
+      blossomCsv: 'https://blossom.daostream.app,https://blossom.primal.net',
+    );
+    expect(custom.bootstrapRelays.first, 'wss://relay.daostream.app');
+    expect(custom.blossomServers.first, 'https://blossom.daostream.app');
     expect(
       DaoStreamCurators.isOfficialCurator(
         '6c016bf48f3e70a631d38986bf6ee6dbdc6a519e08cecb84360456496cbd8b9d',

@@ -1,13 +1,19 @@
 import 'package:dart_nostr/dart_nostr.dart';
 
+import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/nostr/imeta_parser.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
 
-/// Mapper bidirecional para capítulos (`kind: 35002` — `daostream.chapter.v1`).
+/// Mapper bidirecional para capítulos (`kind: 35002` — `daostream.chapter.v1`),
+/// com suporte transparente a envelopes cifrados (`enc: daostream.aes256gcm.v1`).
 class ChapterMapper {
+  final CatalogKeyRing? _keyRing;
+
+  ChapterMapper({CatalogKeyRing? keyRing}) : _keyRing = keyRing;
+
   ChapterEntity? tryFromNostrEvent(NostrEvent event) {
     final id = event.id;
     final createdAt = event.createdAt;
@@ -17,6 +23,30 @@ class ChapterMapper {
         !isValidHex64(id) ||
         !isValidHex64(event.pubkey)) {
       return null;
+    }
+
+    final rawTags = event.tags ?? const <List<String>>[];
+    var effectiveTags = rawTags;
+    var effectiveContent = event.content ?? '';
+
+    if (CatalogEnvelopeCrypto.isEncryptedTags(rawTags)) {
+      final keyRing = _keyRing;
+      if (keyRing == null) return null;
+      final dTagPublic = _firstTagValue(rawTags, 'd');
+      if (dTagPublic.isEmpty) return null;
+      final decrypted = CatalogEnvelopeCrypto.tryDecryptJson(
+        envelopeJson: effectiveContent,
+        keyRing: keyRing,
+        kind: NostrKinds.daoStreamChapter,
+        pubKeyHex: event.pubkey,
+        dTag: dTagPublic,
+      );
+      if (decrypted == null) return null;
+      final secretTags = _extractDecryptedTags(decrypted['tags']);
+      effectiveTags = <List<String>>[...rawTags, ...secretTags];
+      effectiveContent = decrypted['content'] is String
+          ? decrypted['content'] as String
+          : '';
     }
 
     var dTag = '';
@@ -34,7 +64,7 @@ class ChapterMapper {
     final externalIds = <ExternalId>[];
     final pages = <MediaAsset>[];
 
-    for (final tag in event.tags ?? const <List<String>>[]) {
+    for (final tag in effectiveTags) {
       if (tag.isEmpty) continue;
       final key = tag[0];
       final value = tag.length > 1 ? tag[1].trim() : '';
@@ -125,9 +155,9 @@ class ChapterMapper {
       externalUrl: externalUrl,
       externalIds: List.unmodifiable(externalIds),
       pages: List.unmodifiable(pages),
-      releaseNotes: (event.content ?? '').trim().isEmpty
+      releaseNotes: effectiveContent.trim().isEmpty
           ? null
-          : event.content!.trim(),
+          : effectiveContent.trim(),
       spoilerWarning: spoilerWarning,
       publishedAt: publishedAt ?? createdAt.toUtc(),
     );
@@ -174,6 +204,26 @@ class ChapterMapper {
         'Capítulo ${chapter.chapterNumberRaw} (${chapter.language}) — ${chapter.title}',
       ],
     ];
+  }
+
+  String _firstTagValue(List<List<String>> tags, String name) {
+    for (final tag in tags) {
+      if (tag.length >= 2 && tag[0] == name && tag[1].trim().isNotEmpty) {
+        return tag[1].trim();
+      }
+    }
+    return '';
+  }
+
+  List<List<String>> _extractDecryptedTags(Object? raw) {
+    if (raw is! List) return const <List<String>>[];
+    final parsed = <List<String>>[];
+    for (final item in raw) {
+      if (item is List) {
+        parsed.add(item.map((e) => '$e').toList(growable: false));
+      }
+    }
+    return parsed;
   }
 
   ChapterSourceType _parseSourceType(String raw) {

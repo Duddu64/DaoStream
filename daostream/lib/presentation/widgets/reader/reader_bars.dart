@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/services/external_url_launcher.dart';
 import '../../../domain/entities/chapter.dart';
 import '../../utils/chapter_grouping.dart';
+import '../native_ad_card.dart';
 
 class ReaderTopBar extends StatelessWidget {
   final String title;
@@ -280,6 +281,7 @@ class ReaderChapterEndCard extends StatelessWidget {
                     ),
                 ],
               ),
+              const ReaderEndAdBanner(),
             ],
           ),
         ),
