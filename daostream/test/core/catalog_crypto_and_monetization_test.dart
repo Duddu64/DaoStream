@@ -15,6 +15,7 @@ import 'package:daostream/domain/entities/monetization.dart';
 import 'package:daostream/domain/services/nostr_signer.dart';
 import 'package:daostream/presentation/controllers/auth_controller.dart';
 import 'package:daostream/presentation/controllers/monetization_controller.dart';
+import 'package:daostream/presentation/screens/admin_ads_screen.dart';
 import 'package:daostream/presentation/screens/plans_screen.dart';
 import 'package:daostream/presentation/screens/support_creators_screen.dart';
 import 'package:daostream/presentation/widgets/native_ad_card.dart';
@@ -652,6 +653,237 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Yuki Sem LN'), findsOneWidget);
       expect(find.text('Sem LN'), findsOneWidget);
+    },
+  );
+
+  test(
+    'ContextualAdResolver follows 4-level cascade: work_tag -> Amazon contextual -> rotated general -> House Ads',
+    () {
+      const specificAd = NativeAdItem(
+        id: 'sponsor-solo',
+        placement: AdPlacement.readerChapterEnd,
+        title: 'Box Especial Solo Leveling',
+        subtitle: 'Edição limitada',
+        ctaLabel: 'Comprar',
+        targetUrl: 'https://www.amazon.com.br/dp/solo',
+        workTag: 'solo-leveling',
+      );
+      const general1 = NativeAdItem(
+        id: 'gen-1',
+        placement: AdPlacement.readerChapterEnd,
+        title: 'Campanha Geral 1',
+        subtitle: '',
+        ctaLabel: 'Ver',
+        targetUrl: 'https://example.com/1',
+      );
+      const general2 = NativeAdItem(
+        id: 'gen-2',
+        placement: AdPlacement.readerChapterEnd,
+        title: 'Campanha Geral 2',
+        subtitle: '',
+        ctaLabel: 'Ver',
+        targetUrl: 'https://example.com/2',
+      );
+
+      // 1) work_tag tem prioridade máxima
+      final p1 = ContextualAdResolver.resolve(
+        placement: AdPlacement.readerChapterEnd,
+        pool: const [general1, specificAd, general2],
+        workSlug: 'solo-leveling',
+        workTitle: 'Solo Leveling',
+        affiliateAmazonTag: 'daostream-20',
+      );
+      expect(p1?.id, 'sponsor-solo');
+
+      // 2) Sem work_tag específica -> gera afiliado contextual Amazon automático
+      final p2 = ContextualAdResolver.resolve(
+        placement: AdPlacement.readerChapterEnd,
+        pool: const [general1, general2],
+        workSlug: 'one-piece',
+        workTitle: 'One Piece',
+        affiliateAmazonTag: 'daostream-20',
+      );
+      expect(p2?.id, 'aff-amz-one-piece');
+      expect(p2?.title, 'Colecione One Piece físico');
+      expect(p2?.targetUrl, contains('tag=daostream-20'));
+      expect(p2?.targetUrl, contains('One+Piece+manga'));
+
+      // 3) Sem tag Amazon -> rotaciona campanhas gerais por rotationSeed
+      final p3a = ContextualAdResolver.resolve(
+        placement: AdPlacement.readerChapterEnd,
+        pool: const [general1, general2],
+        workSlug: 'one-piece',
+        workTitle: 'One Piece',
+        affiliateAmazonTag: null,
+        rotationSeed: 0,
+      );
+      final p3b = ContextualAdResolver.resolve(
+        placement: AdPlacement.readerChapterEnd,
+        pool: const [general1, general2],
+        workSlug: 'one-piece',
+        workTitle: 'One Piece',
+        affiliateAmazonTag: null,
+        rotationSeed: 1,
+      );
+      expect(p3a?.id, 'gen-1');
+      expect(p3b?.id, 'gen-2');
+
+      // 4) Pool vazio e sem tag -> House Ad interno (DaoStream Plus / Zaps)
+      final p4 = ContextualAdResolver.resolve(
+        placement: AdPlacement.readerChapterEnd,
+        pool: const [],
+        rotationSeed: 0,
+      );
+      expect(p4?.isInternalHouseAd, isTrue);
+      expect(p4?.internalAction, NativeAdItem.actionOpenPlans);
+    },
+  );
+
+  test(
+    'GatewaySessionService.trackAdEvent deduplicates impressions per session and tracks clicks',
+    () async {
+      final trackedEvents = <Map<String, dynamic>>[];
+      final mockClient = MockClient((req) async {
+        if (req.url.path == '/v1/ads/track') {
+          trackedEvents.add(jsonDecode(req.body) as Map<String, dynamic>);
+          return http.Response(jsonEncode({'ok': true}), 200);
+        }
+        return http.Response('not found', 404);
+      });
+
+      final service = GatewaySessionService(
+        config: AppConfig.fromValues(
+          envName: 'prod',
+          gatewayApiUrl: 'https://daostream-gateway.dao-do-stream.workers.dev',
+        ),
+        keyRing: CatalogKeyRing(),
+        client: mockClient,
+      );
+
+      expect(
+        await service.trackAdEvent(
+          adId: 'aff-amz-solo',
+          placement: AdPlacement.readerChapterEnd,
+          eventType: 'impression',
+        ),
+        isTrue,
+      );
+      // 2ª impressão do mesmo ad no mesmo slot na mesma sessão é deduplicada
+      expect(
+        await service.trackAdEvent(
+          adId: 'aff-amz-solo',
+          placement: AdPlacement.readerChapterEnd,
+          eventType: 'impression',
+        ),
+        isFalse,
+      );
+      // Clique sempre é registrado
+      expect(
+        await service.trackAdEvent(
+          adId: 'aff-amz-solo',
+          placement: AdPlacement.readerChapterEnd,
+          eventType: 'click',
+        ),
+        isTrue,
+      );
+
+      expect(trackedEvents, hasLength(2));
+      expect(trackedEvents[0]['event'], 'impression');
+      expect(trackedEvents[1]['event'], 'click');
+    },
+  );
+
+  testWidgets(
+    'AdminAdsScreen loads KPIs, Amazon affiliate tag and campaigns via NIP-98',
+    (tester) async {
+      final keyPair = Nostr.instance.services.keys.generateKeyPair();
+      final signer = LocalNostrSigner(keyPair);
+      String? capturedAdminAuth;
+
+      final mockClient = MockClient((req) async {
+        if (req.url.path == '/v1/admin/overview') {
+          capturedAdminAuth = req.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'active_subscribers': 14,
+              'total_impressions_30d': 2000,
+              'total_clicks_30d': 100,
+              'settings': {
+                'affiliate_amazon_tag': 'daostream-20',
+                'ad_frequency_posts': 6,
+              },
+              'ads': [
+                {
+                  'id': 'amz-vol1',
+                  'placement': 'reader_chapter_end',
+                  'title': 'Colecione o mangá físico!',
+                  'subtitle': 'Volume 1 oficial',
+                  'cta_label': 'Ver oferta',
+                  'target_url': 'https://www.amazon.com.br/',
+                  'sponsor_name': 'Amazon Associados',
+                  'badge_text': 'Afiliado',
+                  'priority': 10,
+                  'active': true,
+                  'impressions_30d': 2000,
+                  'clicks_30d': 100,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('not found', 404);
+      });
+
+      final config = AppConfig.fromValues(
+        envName: 'prod',
+        gatewayApiUrl: 'https://daostream-gateway.dao-do-stream.workers.dev',
+      );
+      final gateway = GatewaySessionService(
+        config: config,
+        keyRing: CatalogKeyRing(),
+        client: mockClient,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(config),
+            gatewaySessionServiceProvider.overrideWithValue(gateway),
+            authControllerProvider.overrideWith(() {
+              final ctrl = _SwitchableAuthController();
+              return ctrl;
+            }),
+          ],
+          child: const MaterialApp(home: AdminAdsScreen()),
+        ),
+      );
+
+      // Injeta sessão autenticada e dispara refresh
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AdminAdsScreen)),
+      );
+      await container.read(authControllerProvider.future);
+      (container.read(authControllerProvider.notifier)
+              as _SwitchableAuthController)
+          .setSession(
+            AuthSessionState(
+              signer: signer,
+              pubKeyHex: keyPair.public,
+              source: SignerSource.localVault,
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Tentar novamente'));
+      await tester.pumpAndSettle();
+
+      expect(capturedAdminAuth, startsWith('Nostr '));
+      expect(find.text('14'), findsOneWidget);
+      expect(find.text('2000'), findsOneWidget);
+      expect(find.text('100'), findsOneWidget);
+      expect(find.text('5.0%'), findsOneWidget);
+      expect(find.text('Colecione o mangá físico!'), findsOneWidget);
     },
   );
 }

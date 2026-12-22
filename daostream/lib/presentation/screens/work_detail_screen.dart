@@ -13,6 +13,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/work_detail_controller.dart';
 import '../utils/chapter_grouping.dart';
+import '../widgets/native_ad_card.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/work_detail/work_chapters_tab.dart';
 import '../widgets/work_detail/work_discussion_tab.dart';
@@ -445,6 +446,10 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
                           ),
                         ),
                       ),
+                    WorkDetailAffiliateCard(
+                      workSlug: work.id,
+                      workTitle: work.title,
+                    ),
                   ],
                 ),
               ],

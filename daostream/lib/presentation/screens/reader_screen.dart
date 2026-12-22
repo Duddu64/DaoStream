@@ -823,6 +823,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 return ReaderChapterEndCard(
                   chapter: widget.chapter,
                   nextChapter: nextChapter,
+                  workSlug: widget.work.id,
+                  workTitle: widget.work.title,
                   onOpenComments: _openChapterCommentsSheet,
                   onNextChapter: nextChapter != null
                       ? () => _openChapter(nextChapter)
@@ -855,6 +857,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             child: ReaderChapterEndCard(
               chapter: widget.chapter,
               nextChapter: nextChapter,
+              workSlug: widget.work.id,
+              workTitle: widget.work.title,
               onOpenComments: _openChapterCommentsSheet,
               onNextChapter: nextChapter != null
                   ? () => _openChapter(nextChapter)
@@ -908,6 +912,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             child: ReaderChapterEndCard(
               chapter: widget.chapter,
               nextChapter: nextChapter,
+              workSlug: widget.work.id,
+              workTitle: widget.work.title,
               onOpenComments: _openChapterCommentsSheet,
               onNextChapter: nextChapter != null
                   ? () => _openChapter(nextChapter)

@@ -235,6 +235,8 @@ class ReaderBottomBar extends StatelessWidget {
 class ReaderChapterEndCard extends StatelessWidget {
   final ChapterEntity chapter;
   final ChapterEntity? nextChapter;
+  final String? workSlug;
+  final String? workTitle;
   final VoidCallback onOpenComments;
   final VoidCallback? onNextChapter;
 
@@ -242,6 +244,8 @@ class ReaderChapterEndCard extends StatelessWidget {
     super.key,
     required this.chapter,
     required this.nextChapter,
+    this.workSlug,
+    this.workTitle,
     required this.onOpenComments,
     this.onNextChapter,
   });
@@ -281,7 +285,11 @@ class ReaderChapterEndCard extends StatelessWidget {
                     ),
                 ],
               ),
-              const ReaderEndAdBanner(),
+              ReaderEndAdBanner(
+                workSlug: workSlug,
+                workTitle: workTitle,
+                rotationSeed: chapter.chapterNumber.round(),
+              ),
             ],
           ),
         ),

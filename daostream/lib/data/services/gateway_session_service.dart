@@ -27,11 +27,15 @@ class GatewaySessionResult {
   final UserEntitlement entitlement;
   final String? activeCatalogKeyId;
   final int loadedKeysCount;
+  final bool isAdmin;
+  final String? affiliateAmazonTag;
 
   const GatewaySessionResult({
     required this.entitlement,
     this.activeCatalogKeyId,
     this.loadedKeysCount = 0,
+    this.isAdmin = false,
+    this.affiliateAmazonTag,
   });
 }
 
@@ -47,6 +51,7 @@ class GatewaySessionService implements IAdProvider {
   final CatalogKeyRing _keyRing;
   final http.Client _client;
   final AppLogger? _logger;
+  final Set<String> _reportedImpressions = <String>{};
 
   GatewaySessionService({
     required AppConfig config,
@@ -159,10 +164,16 @@ class GatewaySessionService implements IAdProvider {
       );
     }
 
+    final rawAffiliateTag = (decoded['affiliate_amazon_tag'] as String?)?.trim();
     return GatewaySessionResult(
       entitlement: entitlement,
       activeCatalogKeyId: _keyRing.activeKeyId,
       loadedKeysCount: loadedKeys,
+      isAdmin: decoded['is_admin'] == true,
+      affiliateAmazonTag:
+          rawAffiliateTag != null && rawAffiliateTag.isNotEmpty
+          ? rawAffiliateTag
+          : null,
     );
   }
 
@@ -256,6 +267,185 @@ class GatewaySessionService implements IAdProvider {
     return NostrUrlValidator.sanitizeHttpsUrl(
       decoded['checkout_url'] as String?,
     );
+  }
+
+  /// Registra impressão ou clique agregado (`POST /v1/ads/track`) de forma
+  /// privacy-first (sem enviar pubkey ou IP). Deduplica impressões na sessão.
+  Future<bool> trackAdEvent({
+    required String adId,
+    required AdPlacement placement,
+    required String eventType,
+  }) async {
+    if (!_config.enableAds) return false;
+    final cleanId = adId.trim();
+    final cleanEvent = eventType.trim().toLowerCase();
+    if (cleanId.isEmpty ||
+        (cleanEvent != 'impression' && cleanEvent != 'click')) {
+      return false;
+    }
+
+    if (cleanEvent == 'impression') {
+      final dedupeKey = '${placement.wireName}:$cleanId';
+      if (!_reportedImpressions.add(dedupeKey)) return false;
+    }
+
+    final uri = _endpoint('/v1/ads/track');
+    if (uri == null) return false;
+
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: const <String, String>{
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'X-DaoStream-Client': 'daostream-flutter',
+            },
+            body: jsonEncode(<String, dynamic>{
+              'ad_id': cleanId,
+              'placement': placement.wireName,
+              'event': cleanEvent,
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Consulta métricas 30d, campanhas e configurações do Painel Admin (NIP-98).
+  Future<AdminOverviewSnapshot> fetchAdminOverview({
+    required NostrSigner signer,
+  }) async {
+    final uri = _endpoint('/v1/admin/overview');
+    if (uri == null) throw StateError('Gateway não configurado.');
+    final authHeader = await buildNip98AuthHeader(
+      uri: uri,
+      method: 'GET',
+      signer: signer,
+    );
+    if (authHeader == null) throw StateError('Falha ao assinar NIP-98.');
+
+    final response = await _client
+        .get(
+          uri,
+          headers: <String, String>{
+            'Accept': 'application/json',
+            'Authorization': authHeader,
+            'X-DaoStream-Client': 'daostream-flutter',
+          },
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 403) {
+      throw StateError('Esta conta NOSTR não está autorizada como admin.');
+    }
+    if (response.statusCode != 200) {
+      throw StateError('Erro HTTP ${response.statusCode} ao carregar painel.');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Resposta inválida de /v1/admin/overview.');
+    }
+    return AdminOverviewSnapshot.fromJson(decoded);
+  }
+
+  /// Cria ou atualiza uma campanha em `native_ads` (NIP-98 Admin).
+  Future<void> upsertAdminAd({
+    required NostrSigner signer,
+    required AdminAdRecord ad,
+  }) async {
+    final uri = _endpoint('/v1/admin/ads');
+    if (uri == null) throw StateError('Gateway não configurado.');
+    final authHeader = await buildNip98AuthHeader(
+      uri: uri,
+      method: 'POST',
+      signer: signer,
+    );
+    if (authHeader == null) throw StateError('Falha ao assinar NIP-98.');
+
+    final response = await _client
+        .post(
+          uri,
+          headers: <String, String>{
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'Authorization': authHeader,
+            'X-DaoStream-Client': 'daostream-flutter',
+          },
+          body: jsonEncode(ad.toRequestJson()),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw StateError('Falha ao salvar campanha (HTTP ${response.statusCode}).');
+    }
+  }
+
+  /// Remove uma campanha de `native_ads` (NIP-98 Admin).
+  Future<void> deleteAdminAd({
+    required NostrSigner signer,
+    required String adId,
+  }) async {
+    final uri = _endpoint('/v1/admin/ads', <String, String>{'id': adId.trim()});
+    if (uri == null) throw StateError('Gateway não configurado.');
+    final authHeader = await buildNip98AuthHeader(
+      uri: uri,
+      method: 'DELETE',
+      signer: signer,
+    );
+    if (authHeader == null) throw StateError('Falha ao assinar NIP-98.');
+
+    final response = await _client
+        .delete(
+          uri,
+          headers: <String, String>{
+            'Accept': 'application/json',
+            'Authorization': authHeader,
+            'X-DaoStream-Client': 'daostream-flutter',
+          },
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw StateError('Falha ao excluir campanha (HTTP ${response.statusCode}).');
+    }
+  }
+
+  /// Atualiza tag Amazon Associados e frequência de anúncios no D1 (NIP-98 Admin).
+  Future<void> updateAdminSettings({
+    required NostrSigner signer,
+    String? affiliateAmazonTag,
+    int? adFrequencyPosts,
+  }) async {
+    final uri = _endpoint('/v1/admin/settings');
+    if (uri == null) throw StateError('Gateway não configurado.');
+    final authHeader = await buildNip98AuthHeader(
+      uri: uri,
+      method: 'POST',
+      signer: signer,
+    );
+    if (authHeader == null) throw StateError('Falha ao assinar NIP-98.');
+
+    final payload = <String, dynamic>{
+      if (affiliateAmazonTag != null)
+        'affiliate_amazon_tag': affiliateAmazonTag.trim(),
+      'ad_frequency_posts': ?adFrequencyPosts,
+    };
+
+    final response = await _client
+        .post(
+          uri,
+          headers: <String, String>{
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'Authorization': authHeader,
+            'X-DaoStream-Client': 'daostream-flutter',
+          },
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw StateError('Falha ao salvar ajustes (HTTP ${response.statusCode}).');
+    }
   }
 }
 

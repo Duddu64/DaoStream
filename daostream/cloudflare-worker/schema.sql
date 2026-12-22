@@ -39,3 +39,21 @@ CREATE TABLE IF NOT EXISTS payment_events (
   currency TEXT NOT NULL DEFAULT 'BRL',
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ad_metrics_daily (
+  ad_id TEXT NOT NULL,
+  metric_date TEXT NOT NULL,                  -- YYYY-MM-DD (UTC)
+  placement TEXT NOT NULL,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ad_id, metric_date, placement)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ad_metrics_date
+  ON ad_metrics_daily (metric_date DESC);
+
+CREATE TABLE IF NOT EXISTS gateway_settings (
+  key TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

@@ -5,6 +5,7 @@ import '../../domain/entities/genre_taxonomy.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/catalog_controller.dart';
 import '../controllers/library_controller.dart';
+import '../widgets/native_ad_card.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/work_card.dart';
 import 'publish_work_screen.dart';
@@ -225,6 +226,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
             ),
           ),
           const SizedBox(height: 6),
+          const CatalogBannerAdSlot(),
           Expanded(
             child: worksAsync.when(
               loading: () => const CatalogSkeletonGrid(),

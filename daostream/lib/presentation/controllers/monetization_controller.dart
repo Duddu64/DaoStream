@@ -16,6 +16,8 @@ class MonetizationState {
   final String? activeCatalogKeyId;
   final int loadedCatalogKeysCount;
   final bool authenticatedSession;
+  final bool isAdmin;
+  final String? affiliateAmazonTag;
   final String? errorMessage;
 
   const MonetizationState({
@@ -26,6 +28,8 @@ class MonetizationState {
     this.activeCatalogKeyId,
     this.loadedCatalogKeysCount = 0,
     this.authenticatedSession = false,
+    this.isAdmin = false,
+    this.affiliateAmazonTag,
     this.errorMessage,
   });
 
@@ -33,6 +37,28 @@ class MonetizationState {
 
   List<NativeAdItem> adsFor(AdPlacement placement) =>
       adsByPlacement[placement] ?? const <NativeAdItem>[];
+
+  /// Seleciona o anúncio ideal via cascata:
+  /// 1) Campanha específica para a obra -> 2) Afiliado Amazon contextual ->
+  /// 3) Campanha geral rotacionada -> 4) House Ad (DaoStream Plus / Zaps).
+  NativeAdItem? resolveAd({
+    required AdPlacement placement,
+    String? workSlug,
+    String? workTitle,
+    int rotationSeed = 0,
+    bool allowHouseFallback = true,
+  }) {
+    if (!shouldShowAds) return null;
+    return ContextualAdResolver.resolve(
+      placement: placement,
+      pool: adsFor(placement),
+      workSlug: workSlug,
+      workTitle: workTitle,
+      affiliateAmazonTag: affiliateAmazonTag,
+      rotationSeed: rotationSeed,
+      allowHouseFallback: allowHouseFallback,
+    );
+  }
 
   MonetizationState copyWith({
     UserEntitlement? entitlement,
@@ -42,6 +68,9 @@ class MonetizationState {
     String? activeCatalogKeyId,
     int? loadedCatalogKeysCount,
     bool? authenticatedSession,
+    bool? isAdmin,
+    String? affiliateAmazonTag,
+    bool clearAffiliateAmazonTag = false,
     String? errorMessage,
     bool clearError = false,
   }) => MonetizationState(
@@ -53,6 +82,10 @@ class MonetizationState {
     loadedCatalogKeysCount:
         loadedCatalogKeysCount ?? this.loadedCatalogKeysCount,
     authenticatedSession: authenticatedSession ?? this.authenticatedSession,
+    isAdmin: isAdmin ?? this.isAdmin,
+    affiliateAmazonTag: clearAffiliateAmazonTag
+        ? null
+        : (affiliateAmazonTag ?? this.affiliateAmazonTag),
     errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
   );
 }
@@ -101,15 +134,15 @@ class MonetizationController extends Notifier<MonetizationState> {
       var adsMap = const <AdPlacement, List<NativeAdItem>>{};
 
       if (result.entitlement.shouldShowAds) {
-        final feedAds = await adsService.fetchAds(
-          placement: AdPlacement.feedInline,
-        );
-        final readerAds = await adsService.fetchAds(
-          placement: AdPlacement.readerChapterEnd,
-        );
+        final results = await Future.wait<List<NativeAdItem>>([
+          adsService.fetchAds(placement: AdPlacement.feedInline),
+          adsService.fetchAds(placement: AdPlacement.readerChapterEnd),
+          adsService.fetchAds(placement: AdPlacement.catalogBanner),
+        ]);
         adsMap = <AdPlacement, List<NativeAdItem>>{
-          AdPlacement.feedInline: feedAds,
-          AdPlacement.readerChapterEnd: readerAds,
+          AdPlacement.feedInline: results[0],
+          AdPlacement.readerChapterEnd: results[1],
+          AdPlacement.catalogBanner: results[2],
         };
       }
 
@@ -119,6 +152,9 @@ class MonetizationController extends Notifier<MonetizationState> {
         activeCatalogKeyId: result.activeCatalogKeyId ?? keyRing.activeKeyId,
         loadedCatalogKeysCount: keyRing.keyIds.length,
         authenticatedSession: signer != null,
+        isAdmin: result.isAdmin,
+        affiliateAmazonTag: result.affiliateAmazonTag,
+        clearAffiliateAmazonTag: result.affiliateAmazonTag == null,
         isSyncing: false,
         lastSyncedAt: DateTime.now().toUtc(),
       );
@@ -144,6 +180,34 @@ class MonetizationController extends Notifier<MonetizationState> {
         unawaited(syncSession());
       }
     }
+  }
+
+  /// Registra impressão em background (sem rastrear usuário; ignorado para Plus/Pro).
+  void trackImpression(NativeAdItem ad) {
+    if (!state.shouldShowAds) return;
+    unawaited(
+      ref
+          .read(gatewaySessionServiceProvider)
+          .trackAdEvent(
+            adId: ad.id,
+            placement: ad.placement,
+            eventType: 'impression',
+          ),
+    );
+  }
+
+  /// Registra clique em background (ignorado para Plus/Pro).
+  void trackClick(NativeAdItem ad) {
+    if (!state.shouldShowAds) return;
+    unawaited(
+      ref
+          .read(gatewaySessionServiceProvider)
+          .trackAdEvent(
+            adId: ad.id,
+            placement: ad.placement,
+            eventType: 'click',
+          ),
+    );
   }
 
   /// Permite testes/preview ou atualização otimista de plano.

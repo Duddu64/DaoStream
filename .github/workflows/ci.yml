@@ -41,7 +41,8 @@ jobs:
       - name: Unit & widget tests
         run: flutter test
 
-      - name: Cloudflare Worker crypto & Mercado Pago tests
+      - name: Cloudflare Worker crypto, Mercado Pago & Ads/Admin tests
         run: |
           node cloudflare-worker/test_nip98.mjs
           node cloudflare-worker/test_mercadopago.mjs
+          node cloudflare-worker/test_ads_and_admin.mjs

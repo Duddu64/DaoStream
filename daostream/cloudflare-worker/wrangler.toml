@@ -15,6 +15,10 @@ AD_FREQUENCY_POSTS = "6"
 ACTIVE_CATALOG_KID = "2026-12"
 MP_PLUS_PRICE_BRL = "9.90"
 MP_PRO_PRICE_BRL = "19.90"
+# Opcional: defina sua tag Amazon Associados aqui ou pelo Painel Admin no app:
+# AFFILIATE_AMAZON_TAG = "seutag-20"
+# Pubkeys hex (separadas por vírgula) autorizadas a abrir o Painel Admin no app:
+# ADMIN_PUBKEYS = "<sua_pubkey_hex_64_chars>"
 
 # Secrets (NUNCA commite no git — cadastre via `npx wrangler secret put <NOME>`):
 # - CATALOG_KEYS_JSON       ex.: {"2026-12":"<32-bytes-base64>","vip-2026-12":"<32-bytes-base64>"}

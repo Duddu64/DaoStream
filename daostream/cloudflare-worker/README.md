@@ -43,12 +43,27 @@ O app já vem apontado por padrão para `https://daostream-gateway.dao-do-stream
 flutter run --dart-define=APP_ENV=prod --dart-define=GATEWAY_API_URL=https://daostream-gateway.dao-do-stream.workers.dev
 ```
 
-## Validar testes criptográficos & Mercado Pago do Worker
+## Validar testes criptográficos, Mercado Pago & Anúncios/Admin do Worker
 
 ```powershell
 node test_nip98.mjs
 node test_mercadopago.mjs
+node test_ads_and_admin.mjs
 ```
+
+## Ativar Afiliado Contextual Amazon + Painel Admin no app (NIP-98)
+
+1. Aplique a migração do schema (cria `ad_metrics_daily` e `gateway_settings`):
+   ```powershell
+   npx wrangler d1 execute daostream-gateway-db --remote --file=./schema.sql
+   ```
+2. Autorize sua `pubkey` hex (64 caracteres) como administradora e (opcional) já defina sua tag Amazon Associados:
+   ```powershell
+   npx wrangler secret put ADMIN_PUBKEYS
+   npx wrangler secret put AFFILIATE_AMAZON_TAG
+   npx wrangler deploy
+   ```
+3. Abra o app DaoStream logado com essa conta → **Configurações → Painel Admin — Anúncios & Afiliados** para criar/pausar campanhas, trocar sua tag Amazon e ver **Assinantes ativos, Impressões, Cliques e CTR (30d)** sem precisar rodar SQL!
 
 ## Conectar Mercado Pago (Pix + Cartão BR) — Checkout Pro + Webhook oficial
 

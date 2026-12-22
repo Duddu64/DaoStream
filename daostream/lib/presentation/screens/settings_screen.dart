@@ -11,6 +11,7 @@ import '../../data/services/nip55_android_signer.dart';
 import '../../domain/entities/relay_status.dart';
 import '../../l10n/l10n.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/monetization_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/update_controller.dart';
@@ -18,6 +19,7 @@ import '../theme/app_theme.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/relay_manager_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'admin_ads_screen.dart';
 import 'diagnostics_screen.dart';
 import 'downloads_screen.dart';
 import 'plans_screen.dart';
@@ -709,6 +711,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                 ),
               ),
+              if (ref.watch(monetizationControllerProvider).isAdmin) ...[
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.admin_panel_settings_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    title: const Text(
+                      'Painel Admin — Anúncios & Afiliados',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Gerencie campanhas, tag Amazon Associados e métricas 30d (NIP-98)',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AdminAdsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ],
           ),
         ),
