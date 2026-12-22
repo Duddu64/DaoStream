@@ -883,6 +883,11 @@ void main() {
       expect(find.text('2000'), findsOneWidget);
       expect(find.text('100'), findsOneWidget);
       expect(find.text('5.0%'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Colecione o mangá físico!'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Colecione o mangá físico!'), findsOneWidget);
     },
   );

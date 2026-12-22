@@ -8,6 +8,7 @@ import '../../domain/entities/post.dart';
 import 'auth_controller.dart';
 import 'follow_controller.dart';
 import 'interaction_controller.dart';
+import 'preferences_controller.dart';
 
 enum FeedTimelineMode { global, following }
 
@@ -77,14 +78,18 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     final feedRepository = ref.watch(feedRepositoryProvider);
     final mode = ref.watch(feedTimelineModeProvider);
     final mutedPubKeys = ref.watch(mutedPubKeysProvider);
+    final mutedWords = ref.watch(
+      appPreferencesProvider.select((p) => p.mutedWords),
+    );
     final deletedIds = ref.watch(deletedEventIdsProvider);
     final initialTimeout = ref.read(feedInitialTimeoutProvider);
 
-    final activeMuteList = mutedPubKeys.isEmpty
+    final activeMuteList = (mutedPubKeys.isEmpty && mutedWords.isEmpty)
         ? null
         : MuteListEntity(
             ownerPubKey: '',
             mutedPubKeys: mutedPubKeys,
+            mutedWords: mutedWords,
             updatedAt: DateTime.now().toUtc(),
           );
 
@@ -136,6 +141,13 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     _subscription = stream.listen(
       (post) {
         if (mutedPubKeys.contains(post.authorPubKey.toLowerCase())) return;
+        if (activeMuteList != null &&
+            activeMuteList.matchesContentOrTags(
+              post.content,
+              post.tags.map((t) => t.name),
+            )) {
+          return;
+        }
         if (deletedIds.contains(post.id.toLowerCase())) return;
         final isNew = !_postsById.containsKey(post.id);
         _postsById[post.id] = post;

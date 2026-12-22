@@ -23,6 +23,10 @@ class AdminAdsScreen extends ConsumerStatefulWidget {
 class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
   final _amazonTagController = TextEditingController();
   final _frequencyController = TextEditingController();
+  final _cooldownMinController = TextEditingController();
+  final _chaptersPerIntController = TextEditingController();
+  final _rewardedMinController = TextEditingController();
+  SdkAdProviderType _sdkProvider = SdkAdProviderType.none;
 
   AdminOverviewSnapshot? _overview;
   bool _loading = true;
@@ -39,6 +43,9 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
   void dispose() {
     _amazonTagController.dispose();
     _frequencyController.dispose();
+    _cooldownMinController.dispose();
+    _chaptersPerIntController.dispose();
+    _rewardedMinController.dispose();
     super.dispose();
   }
 
@@ -65,6 +72,11 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
       if (!mounted) return;
       _amazonTagController.text = snapshot.affiliateAmazonTag;
       _frequencyController.text = '${snapshot.adFrequencyPosts}';
+      _sdkProvider = snapshot.sdkAds.provider;
+      _cooldownMinController.text = '${snapshot.sdkAds.interstitialCooldownMin}';
+      _chaptersPerIntController.text =
+          '${snapshot.sdkAds.chaptersPerInterstitial}';
+      _rewardedMinController.text = '${snapshot.sdkAds.rewardedAdFreeMinutes}';
       setState(() {
         _overview = snapshot;
         _loading = false;
@@ -82,12 +94,22 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
     final session = ref.read(authControllerProvider).value;
     if (session?.signer == null) return;
     final parsedFreq = int.tryParse(_frequencyController.text.trim()) ?? 6;
+    final parsedCooldown =
+        int.tryParse(_cooldownMinController.text.trim()) ?? 10;
+    final parsedChaps =
+        int.tryParse(_chaptersPerIntController.text.trim()) ?? 3;
+    final parsedRewarded =
+        int.tryParse(_rewardedMinController.text.trim()) ?? 120;
     setState(() => _savingSettings = true);
     try {
       await ref.read(gatewaySessionServiceProvider).updateAdminSettings(
         signer: session!.signer!,
         affiliateAmazonTag: _amazonTagController.text.trim(),
         adFrequencyPosts: parsedFreq.clamp(3, 30),
+        sdkAdProvider: _sdkProvider,
+        sdkInterstitialCooldownMin: parsedCooldown.clamp(1, 120),
+        sdkChaptersPerInterstitial: parsedChaps.clamp(1, 20),
+        sdkRewardedAdFreeMinutes: parsedRewarded.clamp(15, 1440),
       );
       await ref.read(monetizationControllerProvider.notifier).syncSession();
       if (!mounted) return;
@@ -305,6 +327,70 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
                                 labelText: 'Frequência no Feed (a cada N posts, 3–30)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<SdkAdProviderType>(
+                              initialValue: _sdkProvider,
+                              decoration: const InputDecoration(
+                                labelText: 'Rede SDK Android (Kill-switch remoto)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: SdkAdProviderType.none,
+                                  child: Text('Desativado (apenas Nativos & Afiliados)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: SdkAdProviderType.startio,
+                                  child: Text('Start.io (Recomendado APK direto)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: SdkAdProviderType.unity,
+                                  child: Text('Unity Ads (Futuro / Jogos)'),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) setState(() => _sdkProvider = v);
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _chaptersPerIntController,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Capítulos / Interstitial',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _cooldownMinController,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Cooldown (min)',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _rewardedMinController,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Passe Rewarded sem anúncios (minutos)',
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),

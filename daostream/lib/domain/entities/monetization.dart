@@ -112,6 +112,54 @@ class UserEntitlement {
   }
 }
 
+/// Provedores de SDK de anúncios controlados remotamente pelo Gateway (kill-switch).
+enum SdkAdProviderType {
+  none('none'),
+  startio('startio'),
+  unity('unity');
+
+  final String wireName;
+  const SdkAdProviderType(this.wireName);
+
+  static SdkAdProviderType fromWire(String? raw) {
+    final norm = (raw ?? 'none').trim().toLowerCase();
+    for (final v in SdkAdProviderType.values) {
+      if (v.wireName == norm) return v;
+    }
+    return SdkAdProviderType.none;
+  }
+}
+
+/// Configuração remota de anúncios SDK vinda do Cloudflare Worker (`/v1/session`).
+class SdkAdsRemoteConfig {
+  final SdkAdProviderType provider;
+  final int interstitialCooldownMin;
+  final int chaptersPerInterstitial;
+  final int rewardedAdFreeMinutes;
+
+  const SdkAdsRemoteConfig({
+    this.provider = SdkAdProviderType.none,
+    this.interstitialCooldownMin = 10,
+    this.chaptersPerInterstitial = 3,
+    this.rewardedAdFreeMinutes = 120,
+  });
+
+  bool get isEnabled => provider != SdkAdProviderType.none;
+
+  factory SdkAdsRemoteConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const SdkAdsRemoteConfig();
+    final cooldown = (json['interstitial_cooldown_min'] as num?)?.toInt() ?? 10;
+    final chaps = (json['chapters_per_interstitial'] as num?)?.toInt() ?? 3;
+    final rewarded = (json['rewarded_ad_free_minutes'] as num?)?.toInt() ?? 120;
+    return SdkAdsRemoteConfig(
+      provider: SdkAdProviderType.fromWire(json['provider'] as String?),
+      interstitialCooldownMin: cooldown.clamp(1, 120),
+      chaptersPerInterstitial: chaps.clamp(1, 20),
+      rewardedAdFreeMinutes: rewarded.clamp(15, 1440),
+    );
+  }
+}
+
 /// Posições não-intrusivas de anúncios na rede DaoStream.
 enum AdPlacement {
   feedInline('feed_inline'),
@@ -439,6 +487,7 @@ class AdminOverviewSnapshot {
   final int totalClicks30d;
   final String affiliateAmazonTag;
   final int adFrequencyPosts;
+  final SdkAdsRemoteConfig sdkAds;
   final List<AdminAdRecord> ads;
 
   const AdminOverviewSnapshot({
@@ -447,6 +496,7 @@ class AdminOverviewSnapshot {
     this.totalClicks30d = 0,
     this.affiliateAmazonTag = '',
     this.adFrequencyPosts = 6,
+    this.sdkAds = const SdkAdsRemoteConfig(),
     this.ads = const <AdminAdRecord>[],
   });
 
@@ -472,6 +522,20 @@ class AdminOverviewSnapshot {
       affiliateAmazonTag:
           (settings['affiliate_amazon_tag'] as String?)?.trim() ?? '',
       adFrequencyPosts: (settings['ad_frequency_posts'] as num?)?.toInt() ?? 6,
+      sdkAds: SdkAdsRemoteConfig(
+        provider: SdkAdProviderType.fromWire(
+          settings['sdk_ad_provider'] as String?,
+        ),
+        interstitialCooldownMin:
+            ((settings['sdk_interstitial_cooldown_min'] as num?)?.toInt() ?? 10)
+                .clamp(1, 120),
+        chaptersPerInterstitial:
+            ((settings['sdk_chapters_per_interstitial'] as num?)?.toInt() ?? 3)
+                .clamp(1, 20),
+        rewardedAdFreeMinutes:
+            ((settings['sdk_rewarded_ad_free_minutes'] as num?)?.toInt() ?? 120)
+                .clamp(15, 1440),
+      ),
       ads: List<AdminAdRecord>.unmodifiable(ads),
     );
   }

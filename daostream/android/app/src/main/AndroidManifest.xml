@@ -36,6 +36,17 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Start.io SDK: ID injetado via manifestPlaceholders (STARTIO_APP_ID).
+             Splash e Return Ads desativados explicitamente para preservar UX de leitura. -->
+        <meta-data
+            android:name="com.startapp.sdk.APPLICATION_ID"
+            android:value="${startioAppId}" />
+        <meta-data
+            android:name="com.startapp.sdk.RETURN_ADS_ENABLED"
+            android:value="false" />
+        <meta-data
+            android:name="com.startapp.sdk.SPLASH_ADS_ENABLED"
+            android:value="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

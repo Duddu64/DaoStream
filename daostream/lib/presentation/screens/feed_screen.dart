@@ -13,10 +13,12 @@ import '../controllers/feed_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/monetization_controller.dart';
 import '../controllers/notifications_controller.dart';
+import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../widgets/native_ad_card.dart';
 import '../widgets/post_card.dart';
 import '../widgets/post_composer_sheet.dart';
+import '../widgets/report_content_sheet.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/user_search_sheet.dart';
 import 'messages_screen.dart';
@@ -78,62 +80,30 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   }
 
   Future<void> _reportPost(BuildContext context, PostEntity post) async {
-    final session = await ref.read(authControllerProvider.future);
-    if (!context.mounted) return;
-    if (!session.isAuthenticated) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Entre com uma conta NOSTR na aba Perfil para denunciar.',
-          ),
-        ),
-      );
-      return;
+    final result = await showReportContentSheet(
+      context,
+      targetLabel: 'post',
+      targetPubKey: post.authorPubKey,
+      targetEventId: post.id,
+    );
+    if (result == null || !context.mounted) return;
+    if (result.alsoMuteAuthor) {
+      await _muteAuthor(context, post.authorPubKey);
     }
-
-    final category = await showDialog<ReportCategory>(
-      context: context,
-      builder: (dialogCtx) => SimpleDialog(
-        title: const Text('Denunciar conteúdo (NIP-56)'),
-        children: [
-          for (final cat in const [
-            ReportCategory.spam,
-            ReportCategory.nudity,
-            ReportCategory.copyright,
-            ReportCategory.illegal,
-            ReportCategory.other,
-          ])
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogCtx).pop(cat),
-              child: Text(cat.wireValue.toUpperCase()),
-            ),
-        ],
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Denúncia NIP-56 (${result.category.wireValue}) enviada aos relays.',
+        ),
       ),
     );
-
-    if (category == null || !context.mounted) return;
-    try {
-      await ref.read(libraryRepositoryProvider).publishReport(
-        signer: session.signer!,
-        category: category,
-        targetPubKey: post.authorPubKey,
-        targetEventId: post.id,
-      );
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Denúncia NIP-56 enviada aos relays.')),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Falha ao enviar denúncia: $e')),
-      );
-    }
   }
 
   Future<void> _muteAuthor(BuildContext context, String authorPubKey) async {
     ref.read(mutedPubKeysProvider.notifier).mutePubKey(authorPubKey);
     final muted = ref.read(mutedPubKeysProvider);
+    final mutedWords = ref.read(appPreferencesProvider).mutedWords;
 
     final session = ref.read(authControllerProvider).value;
     if (session != null && session.isAuthenticated) {
@@ -142,6 +112,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           muteList: MuteListEntity(
             ownerPubKey: session.pubKeyHex!,
             mutedPubKeys: muted,
+            mutedWords: mutedWords,
             updatedAt: DateTime.now().toUtc(),
           ),
           signer: session.signer!,

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/services/external_url_launcher.dart';
+import '../../data/services/sdk_ad_service.dart';
 import '../../domain/entities/monetization.dart';
 import '../controllers/monetization_controller.dart';
+import '../controllers/preferences_controller.dart';
 import '../screens/plans_screen.dart';
 import '../screens/support_creators_screen.dart';
 
@@ -261,9 +263,37 @@ class _NativeAdCardState extends ConsumerState<NativeAdCard> {
   }
 }
 
+/// Banner SDK (Start.io / Unity) exibido apenas para contas Free com
+/// consentimento LGPD e kill-switch remoto ativo no Gateway.
+class SdkBannerAdSlot extends ConsumerWidget {
+  final String placementTag;
+
+  const SdkBannerAdSlot({super.key, required this.placementTag});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(monetizationControllerProvider);
+    final hasConsent = ref.watch(
+      appPreferencesProvider.select((p) => p.hasAcceptedCurrentLegal),
+    );
+    final notifier = ref.read(monetizationControllerProvider.notifier);
+    if (!notifier.canUseSdkAds(hasLegalConsent: hasConsent)) {
+      return const SizedBox.shrink();
+    }
+    final widget = ref
+        .read(sdkAdAdapterProvider)
+        .buildBannerWidget(placementTag: placementTag);
+    if (widget == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: widget,
+    );
+  }
+}
+
 /// Banner exibido exclusivamente no final do capítulo (nunca durante a leitura),
 /// usando cascata contextual: campanha da obra -> afiliado Amazon -> campanha
-/// geral rotacionada -> House Ad. Oculto 100% para assinantes Plus/Pro.
+/// geral rotacionada -> SDK Banner / House Ad. Oculto 100% para Plus/Pro.
 class ReaderEndAdBanner extends ConsumerWidget {
   final String? workSlug;
   final String? workTitle;
@@ -281,19 +311,35 @@ class ReaderEndAdBanner extends ConsumerWidget {
     final monetization = ref.watch(monetizationControllerProvider);
     if (!monetization.shouldShowAds) return const SizedBox.shrink();
 
+    final hasConsent = ref.watch(
+      appPreferencesProvider.select((p) => p.hasAcceptedCurrentLegal),
+    );
+    final sdkActive = ref
+        .read(monetizationControllerProvider.notifier)
+        .canUseSdkAds(hasLegalConsent: hasConsent);
+
     final hasSynced = monetization.lastSyncedAt != null;
     final ad = monetization.resolveAd(
       placement: AdPlacement.readerChapterEnd,
       workSlug: workSlug,
       workTitle: workTitle,
       rotationSeed: rotationSeed,
-      allowHouseFallback: hasSynced,
+      allowHouseFallback: hasSynced && !sdkActive,
     );
-    if (ad == null) return const SizedBox.shrink();
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: NativeAdCard(ad: ad),
+    if (ad == null && !sdkActive) return const SizedBox.shrink();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (ad != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: NativeAdCard(ad: ad),
+          ),
+        if (sdkActive && (ad == null || ad.isInternalHouseAd))
+          const SdkBannerAdSlot(placementTag: 'reader_chapter_end'),
+      ],
     );
   }
 }
@@ -354,7 +400,12 @@ class CatalogBannerAdSlot extends ConsumerWidget {
     if (!monetization.shouldShowAds) return const SizedBox.shrink();
 
     final ads = monetization.adsFor(AdPlacement.catalogBanner);
-    if (ads.isEmpty) return const SizedBox.shrink();
+    if (ads.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
+        child: SdkBannerAdSlot(placementTag: 'catalog_banner'),
+      );
+    }
 
     final seed = DateTime.now().minute;
     final ad = ads[seed % ads.length];

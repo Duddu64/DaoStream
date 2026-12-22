@@ -18,6 +18,7 @@ import {
   buildHouseAds,
   isAdminPubkey,
   loadGatewaySettings,
+  normalizeSdkProvider,
   recordAdMetric,
   validateAdminAdPayload,
 } from './ads.js';
@@ -143,6 +144,12 @@ async function handleSession(request, env) {
     ads_enabled: adsEnabled,
     ad_frequency_posts: Number.isFinite(adFreq) ? adFreq : 6,
     affiliate_amazon_tag: settings.affiliate_amazon_tag || null,
+    sdk_ads: {
+      provider: adsEnabled ? settings.sdk_ad_provider : 'none',
+      interstitial_cooldown_min: settings.sdk_interstitial_cooldown_min,
+      chapters_per_interstitial: settings.sdk_chapters_per_interstitial,
+      rewarded_ad_free_minutes: settings.sdk_rewarded_ad_free_minutes,
+    },
     expires_at: expiresAt,
     source,
     active_kid: env.ACTIVE_CATALOG_KID || Object.keys(catalogKeys)[0] || null,
@@ -408,6 +415,58 @@ async function handleAdminSettings(request, env) {
            VALUES ('ad_frequency_posts', ?1, ?2)
            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
         ).bind(String(freq), nowIso),
+      );
+    }
+  }
+
+  if (body.sdk_ad_provider !== undefined) {
+    const provider = normalizeSdkProvider(body.sdk_ad_provider);
+    if (env.DB) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO gateway_settings (key, value, updated_at)
+           VALUES ('sdk_ad_provider', ?1, ?2)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ).bind(provider, nowIso),
+      );
+    }
+  }
+
+  if (body.sdk_interstitial_cooldown_min !== undefined) {
+    const min = Math.max(1, Math.min(120, Math.round(Number(body.sdk_interstitial_cooldown_min) || 10)));
+    if (env.DB) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO gateway_settings (key, value, updated_at)
+           VALUES ('sdk_interstitial_cooldown_min', ?1, ?2)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ).bind(String(min), nowIso),
+      );
+    }
+  }
+
+  if (body.sdk_chapters_per_interstitial !== undefined) {
+    const chaps = Math.max(1, Math.min(20, Math.round(Number(body.sdk_chapters_per_interstitial) || 3)));
+    if (env.DB) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO gateway_settings (key, value, updated_at)
+           VALUES ('sdk_chapters_per_interstitial', ?1, ?2)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ).bind(String(chaps), nowIso),
+      );
+    }
+  }
+
+  if (body.sdk_rewarded_ad_free_minutes !== undefined) {
+    const mins = Math.max(15, Math.min(1440, Math.round(Number(body.sdk_rewarded_ad_free_minutes) || 120)));
+    if (env.DB) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO gateway_settings (key, value, updated_at)
+           VALUES ('sdk_rewarded_ad_free_minutes', ?1, ?2)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ).bind(String(mins), nowIso),
       );
     }
   }

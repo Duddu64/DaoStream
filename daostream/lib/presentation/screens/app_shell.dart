@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/entities/legal_policy.dart';
 import '../../l10n/l10n.dart';
+import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/update_controller.dart';
 import '../widgets/post_composer_sheet.dart';
@@ -11,6 +13,7 @@ import '../widgets/skeleton_loader.dart';
 import '../widgets/update_dialog.dart';
 import 'catalog_screen.dart';
 import 'feed_screen.dart';
+import 'legal_documents_screen.dart';
 import 'library_screen.dart';
 import 'profile_screen.dart';
 import 'publish_work_screen.dart';
@@ -233,6 +236,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               child: Column(
                 children: [
                   const UpdateAvailableBanner(),
+                  const _LegalConsentBanner(),
                   Expanded(
                     child: IndexedStack(
                       index: _screenIndex,
@@ -251,6 +255,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       body: Column(
         children: [
           const UpdateAvailableBanner(),
+          const _LegalConsentBanner(),
           Expanded(
             child: IndexedStack(index: _screenIndex, children: _screens),
           ),
@@ -262,6 +267,68 @@ class _AppShellState extends ConsumerState<AppShell> {
         selectedIndex: _navIndex,
         onDestinationSelected: _onDestinationSelected,
         destinations: destinations,
+      ),
+    );
+  }
+}
+
+class _LegalConsentBanner extends ConsumerWidget {
+  const _LegalConsentBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(appPreferencesProvider);
+    final isHydrated = ref.read(appPreferencesProvider.notifier).isHydrated;
+    if (!isHydrated || prefs.hasAcceptedCurrentLegal) {
+      return const SizedBox.shrink();
+    }
+
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Material(
+      color: cs.secondaryContainer,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                Icons.gavel_outlined,
+                size: 18,
+                color: cs.onSecondaryContainer,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Revise nossos Termos de Uso, Privacidade (LGPD) e Diretrizes (v${LegalPolicies.currentVersion}).',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSecondaryContainer,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LegalDocumentsScreen(),
+                    ),
+                  );
+                },
+                child: const Text('Ler'),
+              ),
+              FilledButton.tonal(
+                onPressed: () => ref
+                    .read(appPreferencesProvider.notifier)
+                    .acceptLegalPolicies(),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text('Aceitar'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

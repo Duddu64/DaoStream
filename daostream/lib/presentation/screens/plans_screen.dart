@@ -7,6 +7,7 @@ import '../../data/services/gateway_session_service.dart';
 import '../../domain/entities/monetization.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/monetization_controller.dart';
+import '../controllers/preferences_controller.dart';
 import 'support_creators_screen.dart';
 
 /// Tela de Planos & Remoção de Anúncios (DaoStream Plus / Pro).
@@ -19,6 +20,36 @@ class PlansScreen extends ConsumerStatefulWidget {
 
 class _PlansScreenState extends ConsumerState<PlansScreen> {
   bool _openingCheckout = false;
+  bool _loadingRewarded = false;
+
+  Future<void> _watchRewardedPass() async {
+    setState(() => _loadingRewarded = true);
+    try {
+      final minutes = await ref
+          .read(monetizationControllerProvider.notifier)
+          .watchRewardedForAdFreePass();
+      if (!mounted) return;
+      if (minutes != null && minutes > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Passe ativado! Você ganhou $minutes minutos sem anúncios.',
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Vídeo premiado indisponível no momento. Tente novamente mais tarde.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingRewarded = false);
+    }
+  }
 
   Future<void> _startCheckout(PlanTier tier) async {
     final session = ref.read(authControllerProvider).value;
@@ -72,6 +103,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final monetization = ref.watch(monetizationControllerProvider);
+    final hasConsent = ref.watch(
+      appPreferencesProvider.select((p) => p.hasAcceptedCurrentLegal),
+    );
+    final canWatchRewarded = ref
+        .read(monetizationControllerProvider.notifier)
+        .canUseSdkAds(hasLegalConsent: hasConsent);
     final auth = ref.watch(authControllerProvider).value;
     final currentTier = monetization.entitlement.tier;
 
@@ -190,6 +227,72 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
                     ? null
                     : () => _startCheckout(PlanTier.pro),
               ),
+              if (monetization.hasActiveRewardedPass || canWatchRewarded) ...[
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.play_circle_outline_rounded,
+                              color: cs.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                monetization.hasActiveRewardedPass
+                                    ? 'Passe temporário sem anúncios ativo'
+                                    : 'Prefere não assinar agora?',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          monetization.hasActiveRewardedPass
+                              ? 'Todos os anúncios estão ocultos temporariamente nesta sessão.'
+                              : 'Assista 1 vídeo curto voluntário e navegue ${monetization.sdkAds.rewardedAdFreeMinutes} min sem anúncios.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        if (!monetization.hasActiveRewardedPass) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.tonalIcon(
+                              onPressed: _loadingRewarded
+                                  ? null
+                                  : _watchRewardedPass,
+                              icon: _loadingRewarded
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.ondemand_video_outlined),
+                              label: Text(
+                                _loadingRewarded
+                                    ? 'Carregando vídeo...'
+                                    : 'Assistir vídeo curto (${monetization.sdkAds.rewardedAdFreeMinutes} min sem anúncios)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               OutlinedButton.icon(
                 onPressed: monetization.isSyncing

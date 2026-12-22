@@ -116,3 +116,24 @@
 - [x] Definir canais de distribuição (APK direto assinado via GitHub Releases + auto-update in-app + bundles Web/Windows; Play Store opcional futura com `ENABLE_THIRD_PARTY_SOURCES=false`)
 - [x] Página de apoio via Zaps (NIP-57) 100% direto para criadores (`SupportCreatorsScreen` acessível por `PlansScreen` e `SettingsScreen`)
 - [x] Builds automatizados Windows x64 e Web (`.github/workflows/release_web_and_windows.yml` com artifacts, SHA-256, anexação à GitHub Release e deploy opt-in no GitHub Pages)
+
+---
+
+## Roadmap Social, Vídeos & Políticas (S0 → S3)
+
+### S0 — Base Legal, Compliance & Moderação Avançada
+- [x] Commit do pacote de Afiliados Contextuais + Tracking Privacy-First + Painel Admin NIP-98 (`443ec5d`)
+- [x] Documentos legais em `docs/legal/` (`TERMS_OF_USE.md`, `PRIVACY_POLICY.md`, `COMMUNITY_GUIDELINES.md`, `DMCA_POLICY.md`) + `LegalDocumentsScreen` com aceite versionado (`v2026-12`) e banner não-bloqueante no `AppShell`
+- [x] Confirmação explícita **18+** antes de habilitar filtro NSFW em `SettingsScreen`
+- [x] Modal categorizado de denúncia **NIP-56 (`kind: 1984`)** (`ReportContentSheet` com opção "Também silenciar autor") + **Palavras Silenciadas (NIP-51 `kind: 10000`)** integradas ao Feed e Configurações
+
+### S1 — Rede Social Rica (Fotos, Carrossel, Hashtags, Menções & Bookmarks)
+- [ ] Posts com até 4 fotos (carrossel + zoom fullscreen + `imeta` Blossom)
+- [ ] Hashtags `#tag` clicáveis, menções `@usuario`, Bookmarks de posts (`kind: 10003`) e grade de mídia no Perfil
+
+### S2 — Compartilhamento de Vídeos & Feed de Clipes/Reels (NIP-71 + Blossom)
+- [ ] Protocolo NIP-71 (`kind: 21/22`) + upload Blossom de MP4/WebM até 25 MB com progresso e poster
+- [ ] `PublishVideoScreen`, player leve no Feed e aba imersiva **Clipes/Reels** com pool de 1 player ativo
+
+### S3 — Qualidade, Performance & Release `v0.4.0`
+- [ ] Auditoria de memória/performance, atualização de `relay/policy/daostream_policy.py` (`21`, `22`, `1984`, `10003`), l10n e release `v0.4.0`

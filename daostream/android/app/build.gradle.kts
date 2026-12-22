@@ -35,6 +35,10 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        val startioAppId = (project.findProperty("STARTIO_APP_ID") as String?)
+            ?: System.getenv("STARTIO_APP_ID")
+            ?: ""
+        manifestPlaceholders["startioAppId"] = startioAppId.ifBlank { "000000000" }
     }
 
     signingConfigs {

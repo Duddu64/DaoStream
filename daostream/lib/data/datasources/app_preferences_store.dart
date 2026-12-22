@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../domain/entities/legal_policy.dart';
 import '../../presentation/theme/reader_settings.dart';
 import '../../presentation/theme/theme_factory.dart';
 import 'cache_persistence.dart';
@@ -15,6 +16,10 @@ class AppPreferencesData {
   final String? localeCode; // null = sistema, 'pt' | 'en'
   final bool chapterNotificationsEnabled;
   final Set<String> disabledSourceIds;
+  final String? acceptedLegalVersion;
+  final DateTime? acceptedLegalAt;
+  final bool ageVerified18Plus;
+  final Set<String> mutedWords;
   final DaoThemeConfig themeConfig;
   final ReaderExtraPreferences readerExtra;
 
@@ -28,9 +33,16 @@ class AppPreferencesData {
     this.localeCode,
     this.chapterNotificationsEnabled = true,
     this.disabledSourceIds = const <String>{},
+    this.acceptedLegalVersion,
+    this.acceptedLegalAt,
+    this.ageVerified18Plus = false,
+    this.mutedWords = const <String>{},
     this.themeConfig = const DaoThemeConfig(),
     this.readerExtra = const ReaderExtraPreferences(),
   });
+
+  bool get hasAcceptedCurrentLegal =>
+      acceptedLegalVersion == LegalPolicies.currentVersion;
 
   AppPreferencesData copyWith({
     String? themeModeName,
@@ -44,6 +56,10 @@ class AppPreferencesData {
     bool clearLocaleCode = false,
     bool? chapterNotificationsEnabled,
     Set<String>? disabledSourceIds,
+    String? acceptedLegalVersion,
+    DateTime? acceptedLegalAt,
+    bool? ageVerified18Plus,
+    Set<String>? mutedWords,
     DaoThemeConfig? themeConfig,
     ReaderExtraPreferences? readerExtra,
   }) {
@@ -67,13 +83,23 @@ class AppPreferencesData {
               disabledSourceIds.map((e) => e.trim().toLowerCase()),
             )
           : this.disabledSourceIds,
+      acceptedLegalVersion: acceptedLegalVersion ?? this.acceptedLegalVersion,
+      acceptedLegalAt: acceptedLegalAt ?? this.acceptedLegalAt,
+      ageVerified18Plus: ageVerified18Plus ?? this.ageVerified18Plus,
+      mutedWords: mutedWords != null
+          ? Set<String>.unmodifiable(
+              mutedWords
+                  .map((e) => e.trim().toLowerCase())
+                  .where((e) => e.isNotEmpty),
+            )
+          : this.mutedWords,
       themeConfig: nextThemeConfig,
       readerExtra: readerExtra ?? this.readerExtra,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'v': 6,
+    'v': 7,
     'themeModeName': themeModeName,
     'includeNsfw': includeNsfw,
     'readerAmoledBackground': readerAmoledBackground,
@@ -84,6 +110,11 @@ class AppPreferencesData {
     'chapterNotificationsEnabled': chapterNotificationsEnabled,
     if (disabledSourceIds.isNotEmpty)
       'disabledSourceIds': disabledSourceIds.toList(growable: false),
+    'acceptedLegalVersion': ?acceptedLegalVersion,
+    if (acceptedLegalAt != null)
+      'acceptedLegalAt': acceptedLegalAt!.toUtc().toIso8601String(),
+    'ageVerified18Plus': ageVerified18Plus,
+    if (mutedWords.isNotEmpty) 'mutedWords': mutedWords.toList(growable: false),
     'themeConfig': themeConfig.toJson(),
     'readerExtra': readerExtra.toJson(),
   };
@@ -103,6 +134,17 @@ class AppPreferencesData {
                 .where((e) => e.isNotEmpty),
           )
         : const <String>{};
+    final rawMutedWords = json['mutedWords'];
+    final parsedMutedWords = rawMutedWords is List
+        ? Set<String>.unmodifiable(
+            rawMutedWords
+                .whereType<String>()
+                .map((e) => e.trim().toLowerCase())
+                .where((e) => e.isNotEmpty),
+          )
+        : const <String>{};
+    final rawLegalVersion = json['acceptedLegalVersion'];
+    final rawLegalAt = json['acceptedLegalAt'];
     final modeName = json['themeModeName'] is String
         ? json['themeModeName'] as String
         : 'dark';
@@ -131,6 +173,15 @@ class AppPreferencesData {
           : null,
       chapterNotificationsEnabled: json['chapterNotificationsEnabled'] != false,
       disabledSourceIds: parsedDisabledSources,
+      acceptedLegalVersion:
+          rawLegalVersion is String && rawLegalVersion.isNotEmpty
+          ? rawLegalVersion
+          : null,
+      acceptedLegalAt: rawLegalAt is String
+          ? DateTime.tryParse(rawLegalAt)?.toUtc()
+          : null,
+      ageVerified18Plus: json['ageVerified18Plus'] == true,
+      mutedWords: parsedMutedWords,
       themeConfig: parsedTheme,
       readerExtra: parsedExtra,
     );
@@ -152,6 +203,10 @@ class AppPreferencesData {
           localeCode == other.localeCode &&
           chapterNotificationsEnabled == other.chapterNotificationsEnabled &&
           _setEquals(disabledSourceIds, other.disabledSourceIds) &&
+          acceptedLegalVersion == other.acceptedLegalVersion &&
+          acceptedLegalAt == other.acceptedLegalAt &&
+          ageVerified18Plus == other.ageVerified18Plus &&
+          _setEquals(mutedWords, other.mutedWords) &&
           themeConfig == other.themeConfig &&
           readerExtra == other.readerExtra;
 
@@ -166,6 +221,10 @@ class AppPreferencesData {
     localeCode,
     chapterNotificationsEnabled,
     Object.hashAllUnordered(disabledSourceIds),
+    acceptedLegalVersion,
+    acceptedLegalAt,
+    ageVerified18Plus,
+    Object.hashAllUnordered(mutedWords),
     themeConfig,
     readerExtra,
   );

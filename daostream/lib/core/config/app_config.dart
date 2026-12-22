@@ -48,6 +48,13 @@ class AppConfig {
     'ENABLE_ADS',
     defaultValue: true,
   );
+  static const String _envStartioAppId = String.fromEnvironment(
+    'STARTIO_APP_ID',
+  );
+  static const bool _envSdkAdsTestMode = bool.fromEnvironment(
+    'SDK_ADS_TEST_MODE',
+    defaultValue: false,
+  );
 
   /// Servidores Blossom públicos ativos por padrão.
   /// Sobrescreva via `--dart-define=BLOSSOM_SERVERS=https://seu-blossom.tld,...`
@@ -67,6 +74,8 @@ class AppConfig {
   final bool enableVerboseLogs;
   final bool enableThirdPartySources;
   final bool enableAds;
+  final String? startioAppId;
+  final bool sdkAdsTestMode;
   final String? gatewayApiUrl;
   final String updateGithubRepo;
   final String? updateManifestUrl;
@@ -82,6 +91,8 @@ class AppConfig {
     required this.enableVerboseLogs,
     this.enableThirdPartySources = true,
     this.enableAds = true,
+    this.startioAppId,
+    this.sdkAdsTestMode = false,
     this.gatewayApiUrl,
     this.updateGithubRepo = 'Duddu64/DaoStream',
     this.updateManifestUrl,
@@ -96,6 +107,8 @@ class AppConfig {
       maxDecodedWidthPx: _envMaxDecodedWidthPx,
       enableThirdPartySources: _envEnableThirdPartySources,
       enableAds: _envEnableAds,
+      startioAppId: _envStartioAppId,
+      sdkAdsTestMode: _envSdkAdsTestMode,
       gatewayApiUrl: _envGatewayApiUrl,
       updateGithubRepo: _envUpdateRepo,
       updateManifestUrl: _envUpdateManifestUrl,
@@ -110,6 +123,8 @@ class AppConfig {
     int maxDecodedWidthPx = 1440,
     bool enableThirdPartySources = true,
     bool enableAds = true,
+    String? startioAppId,
+    bool sdkAdsTestMode = false,
     String? gatewayApiUrl,
     String updateGithubRepo = 'Duddu64/DaoStream',
     String? updateManifestUrl,
@@ -156,6 +171,10 @@ class AppConfig {
       enableVerboseLogs: env != AppEnvironment.prod,
       enableThirdPartySources: enableThirdPartySources,
       enableAds: enableAds,
+      startioAppId: (startioAppId ?? '').trim().isEmpty
+          ? null
+          : startioAppId!.trim(),
+      sdkAdsTestMode: sdkAdsTestMode,
       gatewayApiUrl:
           (gatewayApiUrl ?? '').trim().toLowerCase() == 'none'
               ? null

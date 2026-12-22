@@ -29,6 +29,7 @@ class GatewaySessionResult {
   final int loadedKeysCount;
   final bool isAdmin;
   final String? affiliateAmazonTag;
+  final SdkAdsRemoteConfig sdkAds;
 
   const GatewaySessionResult({
     required this.entitlement,
@@ -36,6 +37,7 @@ class GatewaySessionResult {
     this.loadedKeysCount = 0,
     this.isAdmin = false,
     this.affiliateAmazonTag,
+    this.sdkAds = const SdkAdsRemoteConfig(),
   });
 }
 
@@ -165,6 +167,7 @@ class GatewaySessionService implements IAdProvider {
     }
 
     final rawAffiliateTag = (decoded['affiliate_amazon_tag'] as String?)?.trim();
+    final rawSdkAds = decoded['sdk_ads'];
     return GatewaySessionResult(
       entitlement: entitlement,
       activeCatalogKeyId: _keyRing.activeKeyId,
@@ -174,6 +177,9 @@ class GatewaySessionService implements IAdProvider {
           rawAffiliateTag != null && rawAffiliateTag.isNotEmpty
           ? rawAffiliateTag
           : null,
+      sdkAds: rawSdkAds is Map<String, dynamic>
+          ? SdkAdsRemoteConfig.fromJson(rawSdkAds)
+          : const SdkAdsRemoteConfig(),
     );
   }
 
@@ -410,11 +416,15 @@ class GatewaySessionService implements IAdProvider {
     }
   }
 
-  /// Atualiza tag Amazon Associados e frequência de anúncios no D1 (NIP-98 Admin).
+  /// Atualiza tag Amazon Associados, frequência e kill-switch SDK no D1 (NIP-98 Admin).
   Future<void> updateAdminSettings({
     required NostrSigner signer,
     String? affiliateAmazonTag,
     int? adFrequencyPosts,
+    SdkAdProviderType? sdkAdProvider,
+    int? sdkInterstitialCooldownMin,
+    int? sdkChaptersPerInterstitial,
+    int? sdkRewardedAdFreeMinutes,
   }) async {
     final uri = _endpoint('/v1/admin/settings');
     if (uri == null) throw StateError('Gateway não configurado.');
@@ -429,6 +439,10 @@ class GatewaySessionService implements IAdProvider {
       if (affiliateAmazonTag != null)
         'affiliate_amazon_tag': affiliateAmazonTag.trim(),
       'ad_frequency_posts': ?adFrequencyPosts,
+      if (sdkAdProvider != null) 'sdk_ad_provider': sdkAdProvider.wireName,
+      'sdk_interstitial_cooldown_min': ?sdkInterstitialCooldownMin,
+      'sdk_chapters_per_interstitial': ?sdkChaptersPerInterstitial,
+      'sdk_rewarded_ad_free_minutes': ?sdkRewardedAdFreeMinutes,
     };
 
     final response = await _client

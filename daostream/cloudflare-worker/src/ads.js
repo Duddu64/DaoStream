@@ -10,6 +10,12 @@ const VALID_PLACEMENTS = new Set([
   'catalog_banner',
 ]);
 const VALID_EVENT_TYPES = new Set(['impression', 'click']);
+const VALID_SDK_PROVIDERS = new Set(['none', 'startio', 'unity']);
+
+export function normalizeSdkProvider(raw) {
+  const norm = String(raw || 'none').trim().toLowerCase();
+  return VALID_SDK_PROVIDERS.has(norm) ? norm : 'none';
+}
 
 export function isSafeHttpsUrl(raw) {
   try {
@@ -44,6 +50,10 @@ export async function loadGatewaySettings(env = {}) {
   const settings = {
     affiliate_amazon_tag: String(env.AFFILIATE_AMAZON_TAG || '').trim(),
     ad_frequency_posts: Number(env.AD_FREQUENCY_POSTS || 6),
+    sdk_ad_provider: normalizeSdkProvider(env.SDK_AD_PROVIDER || 'none'),
+    sdk_interstitial_cooldown_min: Number(env.SDK_INTERSTITIAL_COOLDOWN_MIN || 10),
+    sdk_chapters_per_interstitial: Number(env.SDK_CHAPTERS_PER_INTERSTITIAL || 3),
+    sdk_rewarded_ad_free_minutes: Number(env.SDK_REWARDED_AD_FREE_MINUTES || 120),
   };
 
   if (env.DB) {
@@ -59,6 +69,23 @@ export async function loadGatewaySettings(env = {}) {
           if (Number.isFinite(parsed) && parsed >= 3 && parsed <= 30) {
             settings.ad_frequency_posts = Math.round(parsed);
           }
+        } else if (row.key === 'sdk_ad_provider') {
+          settings.sdk_ad_provider = normalizeSdkProvider(row.value);
+        } else if (row.key === 'sdk_interstitial_cooldown_min') {
+          const parsed = Number(row.value);
+          if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 120) {
+            settings.sdk_interstitial_cooldown_min = Math.round(parsed);
+          }
+        } else if (row.key === 'sdk_chapters_per_interstitial') {
+          const parsed = Number(row.value);
+          if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 20) {
+            settings.sdk_chapters_per_interstitial = Math.round(parsed);
+          }
+        } else if (row.key === 'sdk_rewarded_ad_free_minutes') {
+          const parsed = Number(row.value);
+          if (Number.isFinite(parsed) && parsed >= 15 && parsed <= 1440) {
+            settings.sdk_rewarded_ad_free_minutes = Math.round(parsed);
+          }
         }
       }
     } catch {
@@ -68,6 +95,15 @@ export async function loadGatewaySettings(env = {}) {
 
   if (!Number.isFinite(settings.ad_frequency_posts) || settings.ad_frequency_posts < 3) {
     settings.ad_frequency_posts = 6;
+  }
+  if (!Number.isFinite(settings.sdk_interstitial_cooldown_min) || settings.sdk_interstitial_cooldown_min < 1) {
+    settings.sdk_interstitial_cooldown_min = 10;
+  }
+  if (!Number.isFinite(settings.sdk_chapters_per_interstitial) || settings.sdk_chapters_per_interstitial < 1) {
+    settings.sdk_chapters_per_interstitial = 3;
+  }
+  if (!Number.isFinite(settings.sdk_rewarded_ad_free_minutes) || settings.sdk_rewarded_ad_free_minutes < 15) {
+    settings.sdk_rewarded_ad_free_minutes = 120;
   }
   return settings;
 }

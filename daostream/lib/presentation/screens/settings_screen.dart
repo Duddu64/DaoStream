@@ -8,9 +8,12 @@ import '../../data/services/chapter_page_resolver.dart';
 import '../../data/services/local_notification_service.dart';
 import '../../data/services/nip07_web_signer.dart';
 import '../../data/services/nip55_android_signer.dart';
+import '../../domain/entities/legal_policy.dart';
+import '../../domain/entities/moderation.dart';
 import '../../domain/entities/relay_status.dart';
 import '../../l10n/l10n.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/feed_controller.dart';
 import '../controllers/monetization_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
@@ -18,10 +21,12 @@ import '../controllers/update_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/relay_manager_sheet.dart';
+import '../widgets/report_content_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'admin_ads_screen.dart';
 import 'diagnostics_screen.dart';
 import 'downloads_screen.dart';
+import 'legal_documents_screen.dart';
 import 'plans_screen.dart';
 import 'support_creators_screen.dart';
 import 'theme_factory_screen.dart';
@@ -492,9 +497,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         title: Text(l10n.settingsIncludeNsfwTitle),
                         subtitle: Text(l10n.settingsIncludeNsfwSubtitle),
                         value: prefs.includeNsfw,
-                        onChanged: (v) => ref
-                            .read(appPreferencesProvider.notifier)
-                            .setIncludeNsfw(v),
+                        onChanged: (v) async {
+                          if (v && !prefs.ageVerified18Plus) {
+                            final confirmed =
+                                await showAge18PlusConfirmationDialog(context);
+                            if (!confirmed || !context.mounted) return;
+                            await ref
+                                .read(appPreferencesProvider.notifier)
+                                .confirmAge18PlusAndEnableNsfw();
+                            return;
+                          }
+                          await ref
+                              .read(appPreferencesProvider.notifier)
+                              .setIncludeNsfw(v);
+                        },
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
@@ -737,6 +753,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ],
+              const SizedBox(height: 12),
+              const _LegalAndModerationCard(),
             ],
           ),
         ),
@@ -974,6 +992,164 @@ class _RelayStatusTile extends StatelessWidget {
       trailing: Text(
         status.name,
         style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+}
+
+class _LegalAndModerationCard extends ConsumerStatefulWidget {
+  const _LegalAndModerationCard();
+
+  @override
+  ConsumerState<_LegalAndModerationCard> createState() =>
+      _LegalAndModerationCardState();
+}
+
+class _LegalAndModerationCardState
+    extends ConsumerState<_LegalAndModerationCard> {
+  final _wordController = TextEditingController();
+
+  @override
+  void dispose() {
+    _wordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _syncMuteListToRelays(Set<String> words) async {
+    final session = ref.read(authControllerProvider).value;
+    if (session == null || !session.isAuthenticated || session.signer == null) {
+      return;
+    }
+    try {
+      await ref.read(libraryRepositoryProvider).saveMuteList(
+        muteList: MuteListEntity(
+          ownerPubKey: session.pubKeyHex!,
+          mutedPubKeys: ref.read(mutedPubKeysProvider),
+          mutedWords: words,
+          updatedAt: DateTime.now().toUtc(),
+        ),
+        signer: session.signer!,
+      );
+    } catch (e) {
+      ref.read(appLoggerProvider).warning(
+        'SettingsScreen',
+        'Falha ao sincronizar palavras silenciadas (NIP-51)',
+        error: e,
+      );
+    }
+  }
+
+  Future<void> _addWord() async {
+    final word = _wordController.text.trim().toLowerCase();
+    if (word.isEmpty) return;
+    _wordController.clear();
+    await ref.read(appPreferencesProvider.notifier).addMutedWord(word);
+    await _syncMuteListToRelays(ref.read(appPreferencesProvider).mutedWords);
+  }
+
+  Future<void> _removeWord(String word) async {
+    await ref.read(appPreferencesProvider.notifier).removeMutedWord(word);
+    await _syncMuteListToRelays(ref.read(appPreferencesProvider).mutedWords);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final prefs = ref.watch(appPreferencesProvider);
+    final words = prefs.mutedWords.toList()..sort();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.gavel_outlined, color: cs.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Políticas, Privacidade & Moderação',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(
+                    prefs.hasAcceptedCurrentLegal
+                        ? 'Aceito v${LegalPolicies.currentVersion}'
+                        : 'Pendente',
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Termos de Uso, Privacidade (LGPD) & DMCA'),
+              subtitle: const Text(
+                'Diretrizes da comunidade, regras de vídeo e contato legal',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const LegalDocumentsScreen(),
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 20),
+            Text(
+              'Palavras silenciadas no Feed (NIP-51)',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _wordController,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _addWord(),
+                    decoration: const InputDecoration(
+                      hintText: 'Ex.: spoiler, aposta, termo indesejado...',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonal(
+                  onPressed: _addWord,
+                  child: const Text('Silenciar'),
+                ),
+              ],
+            ),
+            if (words.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final w in words)
+                    InputChip(
+                      label: Text(w),
+                      onDeleted: () => _removeWord(w),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

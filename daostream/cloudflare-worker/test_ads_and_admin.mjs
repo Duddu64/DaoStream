@@ -121,4 +121,22 @@ const singleQuoteResp = await worker.fetch(
 const singleQuoteJson = await singleQuoteResp.json();
 assert.equal(singleQuoteJson.catalog_keys['2026-12'], rawB64);
 
+// 9) Worker /v1/session returns sdk_ads kill-switch & cooldown configuration
+const sdkResp = await worker.fetch(
+  new Request('https://gateway.example/v1/session'),
+  {
+    SDK_AD_PROVIDER: 'startio',
+    SDK_INTERSTITIAL_COOLDOWN_MIN: '12',
+    SDK_CHAPTERS_PER_INTERSTITIAL: '4',
+    SDK_REWARDED_AD_FREE_MINUTES: '180',
+  },
+);
+const sdkJson = await sdkResp.json();
+assert.deepEqual(sdkJson.sdk_ads, {
+  provider: 'startio',
+  interstitial_cooldown_min: 12,
+  chapters_per_interstitial: 4,
+  rewarded_ad_free_minutes: 180,
+});
+
 console.log('ALL ADS, CONTEXTUAL AFFILIATE & ADMIN WORKER TESTS PASSED!');

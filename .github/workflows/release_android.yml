@@ -65,7 +65,14 @@ jobs:
             "$ANDROID_KEY_ALIAS" > android/key.properties
 
       - name: Build signed Android release APK
-        run: flutter build apk --release --dart-define=APP_ENV=prod
+        env:
+          STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
+        run: |
+          EXTRA_DEFINES=""
+          if [ -n "$STARTIO_APP_ID" ]; then
+            EXTRA_DEFINES="--dart-define=STARTIO_APP_ID=$STARTIO_APP_ID"
+          fi
+          flutter build apk --release --dart-define=APP_ENV=prod $EXTRA_DEFINES
 
       - name: Verify APK signing certificate & generate SHA-256
         env:

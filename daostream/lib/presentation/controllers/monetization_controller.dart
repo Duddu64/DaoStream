@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/gateway_session_service.dart';
+import '../../data/services/sdk_ad_service.dart';
 import '../../domain/entities/monetization.dart';
 import 'auth_controller.dart';
 import 'catalog_controller.dart';
+import 'preferences_controller.dart';
 
 class MonetizationState {
   final UserEntitlement entitlement;
@@ -18,6 +21,8 @@ class MonetizationState {
   final bool authenticatedSession;
   final bool isAdmin;
   final String? affiliateAmazonTag;
+  final SdkAdsRemoteConfig sdkAds;
+  final DateTime? rewardedAdFreeUntil;
   final String? errorMessage;
 
   const MonetizationState({
@@ -30,10 +35,16 @@ class MonetizationState {
     this.authenticatedSession = false,
     this.isAdmin = false,
     this.affiliateAmazonTag,
+    this.sdkAds = const SdkAdsRemoteConfig(),
+    this.rewardedAdFreeUntil,
     this.errorMessage,
   });
 
-  bool get shouldShowAds => entitlement.shouldShowAds;
+  bool get hasActiveRewardedPass =>
+      rewardedAdFreeUntil != null &&
+      rewardedAdFreeUntil!.isAfter(DateTime.now().toUtc());
+
+  bool get shouldShowAds => entitlement.shouldShowAds && !hasActiveRewardedPass;
 
   List<NativeAdItem> adsFor(AdPlacement placement) =>
       adsByPlacement[placement] ?? const <NativeAdItem>[];
@@ -71,6 +82,9 @@ class MonetizationState {
     bool? isAdmin,
     String? affiliateAmazonTag,
     bool clearAffiliateAmazonTag = false,
+    SdkAdsRemoteConfig? sdkAds,
+    DateTime? rewardedAdFreeUntil,
+    bool clearRewardedAdFreeUntil = false,
     String? errorMessage,
     bool clearError = false,
   }) => MonetizationState(
@@ -86,6 +100,10 @@ class MonetizationState {
     affiliateAmazonTag: clearAffiliateAmazonTag
         ? null
         : (affiliateAmazonTag ?? this.affiliateAmazonTag),
+    sdkAds: sdkAds ?? this.sdkAds,
+    rewardedAdFreeUntil: clearRewardedAdFreeUntil
+        ? null
+        : (rewardedAdFreeUntil ?? this.rewardedAdFreeUntil),
     errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
   );
 }
@@ -96,6 +114,8 @@ class MonetizationState {
 /// - Carrega cards nativos/afiliados de forma não-intrusiva para usuários `free`.
 class MonetizationController extends Notifier<MonetizationState> {
   bool _pendingResync = false;
+  final InterstitialCooldownPolicy _interstitialPolicy =
+      InterstitialCooldownPolicy();
 
   @override
   MonetizationState build() {
@@ -155,9 +175,26 @@ class MonetizationController extends Notifier<MonetizationState> {
         isAdmin: result.isAdmin,
         affiliateAmazonTag: result.affiliateAmazonTag,
         clearAffiliateAmazonTag: result.affiliateAmazonTag == null,
+        sdkAds: result.sdkAds,
         isSyncing: false,
         lastSyncedAt: DateTime.now().toUtc(),
       );
+
+      // Só inicializa SDK de anúncios (Start.io) se: conta Free + consentimento LGPD +
+      // kill-switch remoto ligado + plataforma Android configurada.
+      final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
+      if (canUseSdkAds(hasLegalConsent: hasConsent)) {
+        final cfg = ref.read(appConfigProvider);
+        unawaited(
+          ref
+              .read(sdkAdAdapterProvider)
+              .configure(
+                testMode:
+                    cfg.sdkAdsTestMode ||
+                    cfg.environment != AppEnvironment.prod,
+              ),
+        );
+      }
 
       if (result.loadedKeysCount > 0) {
         ref.read(localEventStoreProvider).reindexCatalogEvents();
@@ -208,6 +245,56 @@ class MonetizationController extends Notifier<MonetizationState> {
             eventType: 'click',
           ),
     );
+  }
+
+  /// Verifica se o SDK de anúncios (Start.io / Unity) pode operar nesta sessão.
+  /// Garante: 0 inicialização para Plus/Pro, respeito à LGPD e kill-switch remoto.
+  bool canUseSdkAds({required bool hasLegalConsent}) {
+    if (!state.shouldShowAds || !hasLegalConsent) return false;
+    if (!state.sdkAds.isEnabled) return false;
+    final adapter = ref.read(sdkAdAdapterProvider);
+    return adapter.isConfigured && adapter.providerType == state.sdkAds.provider;
+  }
+
+  /// Registra conclusão de capítulo e exibe interstitial apenas se elegível pelo cooldown
+  /// (mínimo N capítulos + mínimo M minutos desde o último).
+  Future<bool> onChapterCompleted({DateTime? now}) async {
+    final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
+    if (!canUseSdkAds(hasLegalConsent: hasConsent)) return false;
+
+    final eligible = _interstitialPolicy.registerChapterAndCheckEligible(
+      config: state.sdkAds,
+      now: now,
+    );
+    if (!eligible) return false;
+
+    final shown = await ref
+        .read(sdkAdAdapterProvider)
+        .showInterstitial(placementTag: 'reader_chapter_end');
+    if (shown) {
+      _interstitialPolicy.markShown(now: now);
+    }
+    return shown;
+  }
+
+  /// Vídeo premiado voluntário: se o usuário completar o vídeo, concede passe
+  /// temporário sem anúncios (padrão: 2h) em todo o aplicativo.
+  Future<int?> watchRewardedForAdFreePass() async {
+    final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
+    if (!canUseSdkAds(hasLegalConsent: hasConsent)) return null;
+
+    final completed = await ref
+        .read(sdkAdAdapterProvider)
+        .showRewardedVideo(placementTag: 'rewarded_ad_free_pass');
+    if (!completed) return null;
+
+    final minutes = state.sdkAds.rewardedAdFreeMinutes;
+    state = state.copyWith(
+      rewardedAdFreeUntil: DateTime.now().toUtc().add(
+        Duration(minutes: minutes),
+      ),
+    );
+    return minutes;
   }
 
   /// Permite testes/preview ou atualização otimista de plano.

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/datasources/app_preferences_store.dart';
 import '../../data/datasources/cache_persistence.dart';
+import '../../domain/entities/legal_policy.dart';
 import '../theme/app_theme.dart';
 import '../theme/reader_settings.dart';
 import '../theme/theme_factory.dart';
@@ -20,6 +21,8 @@ final appPreferencesStoreProvider = Provider<AppPreferencesStore>(
 
 class AppPreferencesController extends Notifier<AppPreferencesData> {
   bool _hydrated = false;
+
+  bool get isHydrated => _hydrated;
 
   @override
   AppPreferencesData build() => const AppPreferencesData();
@@ -92,6 +95,31 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
       next.add(norm);
     }
     return _update(state.copyWith(disabledSourceIds: next));
+  }
+
+  Future<void> acceptLegalPolicies({String? version}) => _update(
+    state.copyWith(
+      acceptedLegalVersion: version ?? LegalPolicies.currentVersion,
+      acceptedLegalAt: DateTime.now().toUtc(),
+    ),
+  );
+
+  Future<void> confirmAge18PlusAndEnableNsfw() =>
+      _update(state.copyWith(ageVerified18Plus: true, includeNsfw: true));
+
+  Future<void> addMutedWord(String word) {
+    final norm = word.trim().toLowerCase();
+    if (norm.isEmpty || state.mutedWords.contains(norm)) {
+      return Future<void>.value();
+    }
+    return _update(state.copyWith(mutedWords: <String>{...state.mutedWords, norm}));
+  }
+
+  Future<void> removeMutedWord(String word) {
+    final norm = word.trim().toLowerCase();
+    if (!state.mutedWords.contains(norm)) return Future<void>.value();
+    final next = <String>{...state.mutedWords}..remove(norm);
+    return _update(state.copyWith(mutedWords: next));
   }
 
   Future<void> _update(AppPreferencesData next) async {

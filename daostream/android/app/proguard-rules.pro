@@ -21,3 +21,8 @@
 # Keep file_picker & url_launcher plugins
 -keep class com.mr.flutter.plugin.filepicker.** { *; }
 -keep class io.flutter.plugins.urllauncher.** { *; }
+
+# Keep Start.io (StartApp) SDK classes for release R8 minification
+-keep class com.startapp.** { *; }
+-dontwarn com.startapp.**
+-keep attributes Exceptions, InnerClasses, Signature, Deprecated, SourceFile, LineNumberTable, *Annotation*, EnclosingMethod

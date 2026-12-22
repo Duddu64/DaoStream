@@ -11,6 +11,7 @@ import '../../data/services/offline_chapter_storage.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/monetization_controller.dart';
 import '../controllers/offline_download_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../theme/reader_settings.dart';
@@ -510,8 +511,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
-  void _openChapter(ChapterEntity target, {int initialPage = 0}) {
+  void _openChapter(
+    ChapterEntity target, {
+    int initialPage = 0,
+    bool fromChapterEnd = false,
+  }) {
     _stopAutoScroll();
+    if (fromChapterEnd) {
+      unawaited(
+        ref.read(monetizationControllerProvider.notifier).onChapterCompleted(),
+      );
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
@@ -827,7 +837,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   workTitle: widget.work.title,
                   onOpenComments: _openChapterCommentsSheet,
                   onNextChapter: nextChapter != null
-                      ? () => _openChapter(nextChapter)
+                      ? () => _openChapter(nextChapter, fromChapterEnd: true)
                       : null,
                 );
               }
@@ -861,7 +871,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               workTitle: widget.work.title,
               onOpenComments: _openChapterCommentsSheet,
               onNextChapter: nextChapter != null
-                  ? () => _openChapter(nextChapter)
+                  ? () => _openChapter(nextChapter, fromChapterEnd: true)
                   : null,
             ),
           );
@@ -916,7 +926,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               workTitle: widget.work.title,
               onOpenComments: _openChapterCommentsSheet,
               onNextChapter: nextChapter != null
-                  ? () => _openChapter(nextChapter)
+                  ? () => _openChapter(nextChapter, fromChapterEnd: true)
                   : null,
             ),
           );
