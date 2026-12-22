@@ -1,6 +1,7 @@
 import '../../core/nostr/nostr_parsers.dart';
 import '../entities/moderation.dart';
 import '../entities/post.dart';
+import '../entities/work.dart';
 import '../services/nostr_signer.dart';
 
 abstract interface class IFeedRepository {
@@ -30,6 +31,8 @@ abstract interface class IFeedRepository {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
   });
 
   Future<PostEntity> publishReply({

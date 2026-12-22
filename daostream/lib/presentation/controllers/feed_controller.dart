@@ -24,6 +24,23 @@ final feedTimelineModeProvider =
       FeedTimelineModeNotifier.new,
     );
 
+class ActiveHashtagFilterNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void selectTag(String? tag) {
+    final norm = tag?.trim().toLowerCase().replaceFirst('#', '');
+    state = (norm == null || norm.isEmpty) ? null : norm;
+  }
+
+  void clear() => state = null;
+}
+
+final activeHashtagFilterProvider =
+    NotifierProvider<ActiveHashtagFilterNotifier, String?>(
+      ActiveHashtagFilterNotifier.new,
+    );
+
 class MutedPubKeysNotifier extends Notifier<Set<String>> {
   @override
   Set<String> build() => const <String>{};
@@ -77,6 +94,7 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
 
     final feedRepository = ref.watch(feedRepositoryProvider);
     final mode = ref.watch(feedTimelineModeProvider);
+    final activeHashtag = ref.watch(activeHashtagFilterProvider);
     final mutedPubKeys = ref.watch(mutedPubKeysProvider);
     final mutedWords = ref.watch(
       appPreferencesProvider.select((p) => p.mutedWords),
@@ -122,6 +140,9 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
       );
     } else {
       stream = feedRepository.listenToManhuaFeed(
+        hashtags: activeHashtag != null
+            ? <String>[activeHashtag]
+            : const ['manhua', 'manga', 'webtoon'],
         activeMuteList: activeMuteList,
       );
     }
@@ -141,6 +162,10 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     _subscription = stream.listen(
       (post) {
         if (mutedPubKeys.contains(post.authorPubKey.toLowerCase())) return;
+        if (activeHashtag != null &&
+            !post.tags.any((t) => t.name.toLowerCase() == activeHashtag)) {
+          return;
+        }
         if (activeMuteList != null &&
             activeMuteList.matchesContentOrTags(
               post.content,

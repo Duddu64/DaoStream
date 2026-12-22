@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
@@ -9,7 +10,9 @@ import '../../domain/entities/post.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/feed_controller.dart';
 import '../controllers/interaction_controller.dart';
+import '../controllers/post_bookmarks_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../screens/post_thread_screen.dart';
@@ -24,6 +27,7 @@ class PostCard extends ConsumerStatefulWidget {
   final VoidCallback? onMuteAuthor;
   final VoidCallback? onReplyTap;
   final VoidCallback? onDeleted;
+  final ValueChanged<String>? onHashtagTap;
   final bool enableProfileNavigation;
   final bool enableThreadNavigation;
   final bool fullContent;
@@ -35,6 +39,7 @@ class PostCard extends ConsumerStatefulWidget {
     this.onMuteAuthor,
     this.onReplyTap,
     this.onDeleted,
+    this.onHashtagTap,
     this.enableProfileNavigation = true,
     this.enableThreadNavigation = true,
     this.fullContent = false,
@@ -275,20 +280,29 @@ class _PostCardState extends ConsumerState<PostCard> {
         ? profile.preferredName
         : shortNpub;
 
-    final bodyContent = post.hasSpoilerWarning
-        ? SpoilerShield(
-            warning: post.spoilerWarning!,
-            child: Text(
-              post.content,
-              maxLines: widget.fullContent ? null : 8,
-              overflow: widget.fullContent ? null : TextOverflow.ellipsis,
-            ),
-          )
-        : Text(
-            post.content,
+    final bodyWithMedia = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (post.displayContent.isNotEmpty)
+          Text(
+            post.displayContent,
             maxLines: widget.fullContent ? null : 8,
             overflow: widget.fullContent ? null : TextOverflow.ellipsis,
-          );
+          ),
+        if (post.hasImages) ...[
+          if (post.displayContent.isNotEmpty) const SizedBox(height: 10),
+          _PostMediaCarousel(images: post.imageMedia),
+        ],
+      ],
+    );
+
+    final bodyContent = post.hasSpoilerWarning
+        ? SpoilerShield(warning: post.spoilerWarning!, child: bodyWithMedia)
+        : bodyWithMedia;
+
+    final isBookmarked = ref.watch(
+      postBookmarksProvider.select((b) => b.isBookmarked(post.id)),
+    );
 
     return Card(
       child: Padding(
@@ -418,11 +432,29 @@ class _PostCardState extends ConsumerState<PostCard> {
                 children: post.tags
                     .take(5)
                     .map(
-                      (tag) => Text(
-                        '#${tag.name}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w500,
+                      (tag) => InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () {
+                          if (widget.onHashtagTap != null) {
+                            widget.onHashtagTap!(tag.name);
+                          } else {
+                            ref
+                                .read(activeHashtagFilterProvider.notifier)
+                                .selectTag(tag.name);
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                            vertical: 1,
+                          ),
+                          child: Text(
+                            '#${tag.name}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                     )
@@ -469,6 +501,55 @@ class _PostCardState extends ConsumerState<PostCard> {
                   onPressed: () => _handleZap(profile, authorLabel),
                 ),
                 const Spacer(),
+                IconButton(
+                  tooltip: isBookmarked
+                      ? 'Remover dos salvos (NIP-51)'
+                      : 'Salvar post (NIP-51)',
+                  icon: Icon(
+                    isBookmarked
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    size: 18,
+                    color: isBookmarked ? theme.colorScheme.primary : null,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () async {
+                    final added = await ref
+                        .read(postBookmarksProvider.notifier)
+                        .toggleBookmark(post);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          added
+                              ? 'Post salvo em seus Bookmarks (NIP-51).'
+                              : 'Post removido dos salvos.',
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                IconButton(
+                  tooltip: 'Compartilhar post',
+                  icon: const Icon(Icons.share_outlined, size: 17),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () async {
+                    final snippet = post.displayContent.length > 140
+                        ? '${post.displayContent.substring(0, 140)}…'
+                        : post.displayContent;
+                    final shareText =
+                        '$authorLabel no DaoStream:\n$snippet\nnostr:${post.id}';
+                    await Clipboard.setData(ClipboardData(text: shareText));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Link/texto do post copiado para compartilhar.',
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 if (isOwnPost)
                   IconButton(
                     tooltip: 'Excluir post (NIP-09)',
@@ -566,6 +647,185 @@ class _ActionCounterButton extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Carrossel horizontal de fotos (até 4 imagens) com contador `1/N`, indicadores
+/// e lightbox fullscreen com pinch-to-zoom (`InteractiveViewer`).
+class _PostMediaCarousel extends StatefulWidget {
+  final List<MediaAsset> images;
+
+  const _PostMediaCarousel({required this.images});
+
+  @override
+  State<_PostMediaCarousel> createState() => _PostMediaCarouselState();
+}
+
+class _PostMediaCarouselState extends State<_PostMediaCarousel> {
+  final _pageController = PageController();
+  int _pageIndex = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _openLightbox(int initialIndex) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _PostImageLightboxScreen(
+          images: widget.images,
+          initialIndex: initialIndex,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final count = widget.images.length;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: AspectRatio(
+            aspectRatio: 4 / 3,
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pageController,
+                  itemCount: count,
+                  onPageChanged: (i) => setState(() => _pageIndex = i),
+                  itemBuilder: (_, idx) {
+                    final asset = widget.images[idx];
+                    return GestureDetector(
+                      onTap: () => _openLightbox(idx),
+                      child: Image.network(
+                        asset.url,
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        errorBuilder: (_, _, _) => Container(
+                          color: cs.surfaceContainerHighest,
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                if (count > 1)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${_pageIndex + 1}/$count',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (count > 1) ...[
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List<Widget>.generate(count, (idx) {
+              final active = idx == _pageIndex;
+              return Container(
+                width: active ? 16 : 6,
+                height: 6,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  color: active ? cs.primary : cs.outlineVariant,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              );
+            }),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PostImageLightboxScreen extends StatefulWidget {
+  final List<MediaAsset> images;
+  final int initialIndex;
+
+  const _PostImageLightboxScreen({
+    required this.images,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_PostImageLightboxScreen> createState() =>
+      _PostImageLightboxScreenState();
+}
+
+class _PostImageLightboxScreenState extends State<_PostImageLightboxScreen> {
+  late final PageController _controller;
+  late int _current;
+
+  @override
+  void initState() {
+    super.initState();
+    _current = widget.initialIndex;
+    _controller = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('${_current + 1} / ${widget.images.length}'),
+      ),
+      body: PageView.builder(
+        controller: _controller,
+        itemCount: widget.images.length,
+        onPageChanged: (i) => setState(() => _current = i),
+        itemBuilder: (_, idx) => Center(
+          child: InteractiveViewer(
+            minScale: 0.8,
+            maxScale: 4.0,
+            child: Image.network(
+              widget.images[idx].url,
+              fit: BoxFit.contain,
+            ),
           ),
         ),
       ),

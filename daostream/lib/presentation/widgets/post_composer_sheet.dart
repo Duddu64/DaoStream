@@ -1,7 +1,11 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/local_file_reader.dart';
+import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/feed_controller.dart';
@@ -27,10 +31,15 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
   final _contentController = TextEditingController();
   final _spoilerController = TextEditingController();
   final Set<String> _selectedTags = {'manhua'};
+  final List<LocalImagePayload> _pendingImages = <LocalImagePayload>[];
+  final Map<String, UserProfileEntity> _mentionedUsers =
+      <String, UserProfileEntity>{};
   WorkEntity? _selectedWork;
   bool _hasSpoiler = false;
   bool _submitting = false;
+  String? _uploadStatus;
 
+  static const int _maxImages = 4;
   static const _suggestedTags = ['manhua', 'manhwa', 'manga', 'webtoon', 'murim'];
 
   @override
@@ -91,9 +100,89 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
     }
   }
 
+  Future<void> _pickImages() async {
+    final remaining = _maxImages - _pendingImages.length;
+    if (remaining <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Máximo de 4 fotos por post.')),
+      );
+      return;
+    }
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        allowMultiple: true,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty || !mounted) return;
+
+      final added = <LocalImagePayload>[];
+      for (final file in result.files.take(remaining)) {
+        final bytes = file.bytes;
+        if (bytes == null || bytes.isEmpty) continue;
+        try {
+          added.add(
+            validateImageBytes(bytes, fileName: file.name),
+          );
+        } catch (e) {
+          if (!mounted) continue;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$e')));
+        }
+      }
+      if (added.isNotEmpty && mounted) {
+        setState(() => _pendingImages.addAll(added));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Erro ao selecionar fotos: $e')));
+    }
+  }
+
+  Future<void> _pickMention() async {
+    final profiles = ref
+        .read(localEventStoreProvider)
+        .searchProfiles('', limit: 80);
+    if (profiles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nenhum perfil em cache ainda. Navegue pelo Feed ou use Buscar usuários.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final picked = await showModalBottomSheet<UserProfileEntity>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _MentionPickerSheet(profiles: profiles),
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _mentionedUsers[picked.pubKey.toLowerCase()] = picked;
+      final handle = '@${picked.preferredName.replaceAll(' ', '')}';
+      final cur = _contentController.text;
+      final sep = cur.isEmpty || cur.endsWith(' ') || cur.endsWith('\n')
+          ? ''
+          : ' ';
+      _contentController.text = '$cur$sep$handle ';
+      _contentController.selection = TextSelection.collapsed(
+        offset: _contentController.text.length,
+      );
+    });
+  }
+
   Future<void> _publish() async {
     final content = _contentController.text.trim();
-    if (content.isEmpty) return;
+    if (content.isEmpty && _pendingImages.isEmpty) return;
 
     final session = await ref.read(authControllerProvider.future);
     if (!mounted) return;
@@ -108,8 +197,34 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
       return;
     }
 
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _uploadStatus = null;
+    });
     try {
+      final uploadedMedia = <MediaAsset>[];
+      if (_pendingImages.isNotEmpty) {
+        final blossom = ref.read(blossomClientProvider);
+        final servers = ref.read(appConfigProvider).blossomServers;
+        for (var i = 0; i < _pendingImages.length; i++) {
+          if (mounted) {
+            setState(
+              () => _uploadStatus =
+                  'Enviando foto ${i + 1}/${_pendingImages.length}...',
+            );
+          }
+          final item = _pendingImages[i];
+          final asset = await blossom.uploadMedia(
+            bytes: item.bytes,
+            mimeType: item.mimeType,
+            serverUrls: servers,
+            signer: session.signer!,
+          );
+          uploadedMedia.add(asset);
+        }
+      }
+
+      if (mounted) setState(() => _uploadStatus = 'Publicando nos relays...');
       await ref.read(feedRepositoryProvider).publishPost(
         content: content,
         signer: session.signer!,
@@ -120,6 +235,8 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
                   ? 'Spoiler'
                   : _spoilerController.text.trim())
             : null,
+        media: uploadedMedia,
+        mentionedPubKeys: _mentionedUsers.keys.toList(growable: false),
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -130,7 +247,12 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
         SnackBar(content: Text('Erro ao publicar post: $e')),
       );
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _uploadStatus = null;
+        });
+      }
     }
   }
 
@@ -159,22 +281,108 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
                     'Compartilhe o que está lendo, recomendações ou teorias...',
               ),
             ),
-            const SizedBox(height: 10),
-            if (_selectedWork != null)
-              InputChip(
-                avatar: const Icon(Icons.auto_stories_outlined, size: 16),
-                label: Text(
-                  'Obra: ${_selectedWork!.title}',
-                  overflow: TextOverflow.ellipsis,
+            if (_pendingImages.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 86,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _pendingImages.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final img = _pendingImages[idx];
+                    return Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(
+                            img.bytes,
+                            width: 86,
+                            height: 86,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: InkWell(
+                            onTap: _submitting
+                                ? null
+                                : () => setState(
+                                    () => _pendingImages.removeAt(idx),
+                                  ),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: const BoxDecoration(
+                                color: Colors.black54,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.close,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
-                onDeleted: () => setState(() => _selectedWork = null),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: _pickWork,
-                icon: const Icon(Icons.auto_stories_outlined, size: 18),
-                label: const Text('Vincular obra (opcional)'),
               ),
+            ],
+            if (_mentionedUsers.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final entry in _mentionedUsers.entries)
+                    InputChip(
+                      avatar: const Icon(Icons.alternate_email, size: 14),
+                      label: Text(entry.value.preferredName),
+                      visualDensity: VisualDensity.compact,
+                      onDeleted: () => setState(
+                        () => _mentionedUsers.remove(entry.key),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _submitting ? null : _pickImages,
+                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  label: Text(
+                    'Fotos (${_pendingImages.length}/$_maxImages)',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _submitting ? null : _pickMention,
+                  icon: const Icon(Icons.alternate_email, size: 18),
+                  label: const Text('Mencionar'),
+                ),
+                if (_selectedWork != null)
+                  InputChip(
+                    avatar: const Icon(Icons.auto_stories_outlined, size: 16),
+                    label: Text(
+                      'Obra: ${_selectedWork!.title}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onDeleted: () => setState(() => _selectedWork = null),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: _submitting ? null : _pickWork,
+                    icon: const Icon(Icons.auto_stories_outlined, size: 18),
+                    label: const Text('Vincular obra (opcional)'),
+                  ),
+              ],
+            ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,
@@ -222,7 +430,7 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.send_rounded),
-                label: Text(_submitting ? 'Publicando...' : 'Publicar'),
+                label: Text(_uploadStatus ?? (_submitting ? 'Publicando...' : 'Publicar')),
               ),
             ),
           ],
@@ -303,6 +511,98 @@ class _WorkPickerSheetState extends State<_WorkPickerSheet> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             onTap: () => Navigator.of(context).pop(work),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MentionPickerSheet extends StatefulWidget {
+  final List<UserProfileEntity> profiles;
+
+  const _MentionPickerSheet({required this.profiles});
+
+  @override
+  State<_MentionPickerSheet> createState() => _MentionPickerSheetState();
+}
+
+class _MentionPickerSheetState extends State<_MentionPickerSheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? widget.profiles
+        : widget.profiles
+              .where(
+                (p) =>
+                    p.preferredName.toLowerCase().contains(q) ||
+                    (p.nip05 ?? '').toLowerCase().contains(q) ||
+                    p.pubKey.toLowerCase().contains(q),
+              )
+              .toList(growable: false);
+
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.55,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Mencionar usuário (@)',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                autofocus: true,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Buscar por nome ou NIP-05...',
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: filtered.isEmpty
+                    ? const Center(child: Text('Nenhum perfil encontrado.'))
+                    : ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final profile = filtered[index];
+                          return ListTile(
+                            leading: CircleAvatar(
+                              child: Text(
+                                profile.preferredName.isNotEmpty
+                                    ? profile.preferredName.characters.first
+                                          .toUpperCase()
+                                    : '?',
+                              ),
+                            ),
+                            title: Text(
+                              profile.preferredName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              profile.nip05 ??
+                                  Nip19Helper.formatShortPubKey(profile.pubKey),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => Navigator.of(context).pop(profile),
                           );
                         },
                       ),

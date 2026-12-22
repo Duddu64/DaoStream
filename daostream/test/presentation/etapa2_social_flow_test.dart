@@ -103,6 +103,8 @@ class _CapturingDataSource implements INostrDataSource {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
   }) async {}
 }
 
@@ -268,6 +270,8 @@ class _SpyFeedRepo implements IFeedRepository {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
   }) async {
     publishedPosts.add((content: content, work: referencedWork));
   }

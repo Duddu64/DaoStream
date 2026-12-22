@@ -4,6 +4,7 @@ import 'package:daostream/core/nostr/nostr_parsers.dart';
 import 'package:daostream/core/providers/network.dart';
 import 'package:daostream/domain/entities/moderation.dart';
 import 'package:daostream/domain/entities/post.dart';
+import 'package:daostream/domain/entities/work.dart';
 import 'package:daostream/domain/repositories/feed_repository.dart';
 import 'package:daostream/domain/services/nostr_signer.dart';
 import 'package:daostream/presentation/controllers/feed_controller.dart';
@@ -50,6 +51,8 @@ class _FakeFeedRepository implements IFeedRepository {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
   }) async {}
 
   @override

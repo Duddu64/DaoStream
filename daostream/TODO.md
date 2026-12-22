@@ -128,8 +128,8 @@
 - [x] Modal categorizado de denúncia **NIP-56 (`kind: 1984`)** (`ReportContentSheet` com opção "Também silenciar autor") + **Palavras Silenciadas (NIP-51 `kind: 10000`)** integradas ao Feed e Configurações
 
 ### S1 — Rede Social Rica (Fotos, Carrossel, Hashtags, Menções & Bookmarks)
-- [ ] Posts com até 4 fotos (carrossel + zoom fullscreen + `imeta` Blossom)
-- [ ] Hashtags `#tag` clicáveis, menções `@usuario`, Bookmarks de posts (`kind: 10003`) e grade de mídia no Perfil
+- [x] Posts com até 4 fotos (carrossel + zoom fullscreen + `imeta` Blossom + detecção de imagens inline)
+- [x] Hashtags `#tag` clicáveis com filtro no Feed, menções `@usuario` (`p` tags), Bookmarks de posts (`kind: 10003`) e aba/grade de **Mídia** + **Posts Salvos** no Perfil
 
 ### S2 — Compartilhamento de Vídeos & Feed de Clipes/Reels (NIP-71 + Blossom)
 - [ ] Protocolo NIP-71 (`kind: 21/22`) + upload Blossom de MP4/WebM até 25 MB com progresso e poster

@@ -9,6 +9,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/follow_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/monetization_controller.dart';
+import '../controllers/post_bookmarks_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/user_profile_controller.dart';
@@ -17,6 +18,7 @@ import '../widgets/post_card.dart';
 import '../widgets/reading_stats_card.dart';
 import '../widgets/user_search_sheet.dart';
 import '../widgets/work_card.dart';
+import 'post_thread_screen.dart';
 import 'settings_screen.dart';
 import 'theme_factory_screen.dart';
 import 'work_detail_screen.dart';
@@ -132,7 +134,7 @@ class ProfileScreen extends ConsumerWidget {
             : shortNpub;
 
         return DefaultTabController(
-          length: 3,
+          length: 4,
           child: Scaffold(
             appBar: AppBar(
               title: Row(
@@ -365,6 +367,10 @@ class ProfileScreen extends ConsumerWidget {
                           icon: Icon(Icons.dynamic_feed_outlined),
                           text: 'Posts',
                         ),
+                        const Tab(
+                          icon: Icon(Icons.photo_library_outlined),
+                          text: 'Mídia',
+                        ),
                         Tab(
                           icon: Icon(icons.library),
                           text: 'Salvos',
@@ -384,12 +390,10 @@ class ProfileScreen extends ConsumerWidget {
                         'Toque no botão + na barra inferior para publicar seu mangá ou manhwa.',
                   ),
                   _UserPostsTab(pubKeyHex: pubKeyHex),
-                  _WorksGridTab(
-                    works: uniqueSavedWorks,
+                  _UserMediaGridTab(pubKeyHex: pubKeyHex),
+                  _SavedTab(
+                    savedWorks: uniqueSavedWorks,
                     emptyIcon: icons.library,
-                    emptyTitle: 'Nenhuma obra salva',
-                    emptySubtitle:
-                        'Adicione títulos do catálogo à sua biblioteca para vê-los aqui.',
                   ),
                 ],
               ),
@@ -778,4 +782,193 @@ class _TabBarSliverDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(covariant _TabBarSliverDelegate oldDelegate) =>
       tabBar != oldDelegate.tabBar;
+}
+
+class _UserMediaGridTab extends ConsumerWidget {
+  final String pubKeyHex;
+
+  const _UserMediaGridTab({required this.pubKeyHex});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final postsAsync = ref.watch(userPostsProvider(pubKeyHex));
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return postsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (err, _) => Center(child: Text('Erro ao carregar mídias: $err')),
+      data: (posts) {
+        final mediaItems = [
+          for (final p in posts)
+            for (final img in p.imageMedia) (post: p, asset: img),
+        ];
+
+        if (mediaItems.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.photo_library_outlined,
+                    size: 42,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Nenhuma mídia publicada ainda',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Publique posts com fotos para preencher sua grade de mídia.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return GridView.builder(
+          padding: const EdgeInsets.all(4),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 3,
+            crossAxisSpacing: 3,
+          ),
+          itemCount: mediaItems.length,
+          itemBuilder: (context, index) {
+            final entry = mediaItems[index];
+            return InkWell(
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PostThreadScreen(rootPost: entry.post),
+                  ),
+                );
+              },
+              child: Image.network(
+                entry.asset.url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  color: cs.surfaceContainerHighest,
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _SavedTab extends ConsumerWidget {
+  final List<WorkEntity> savedWorks;
+  final IconData emptyIcon;
+
+  const _SavedTab({required this.savedWorks, required this.emptyIcon});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bookmarks = ref.watch(postBookmarksProvider);
+    final savedPosts = bookmarks.sortedPosts;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    if (savedPosts.isEmpty && savedWorks.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(emptyIcon, size: 42, color: cs.onSurfaceVariant),
+              const SizedBox(height: 10),
+              Text(
+                'Nenhum item salvo ainda',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Salve posts (Bookmarks NIP-51) ou adicione obras à biblioteca para vê-los aqui.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        if (savedPosts.isNotEmpty) ...[
+          Text(
+            'Posts salvos (${savedPosts.length})',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final post in savedPosts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: PostCard(post: post),
+            ),
+        ],
+        if (savedWorks.isNotEmpty) ...[
+          if (savedPosts.isNotEmpty) const SizedBox(height: 12),
+          Text(
+            'Obras salvas (${savedWorks.length})',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 0.62,
+            ),
+            itemCount: savedWorks.length,
+            itemBuilder: (context, index) {
+              final work = savedWorks[index];
+              return WorkCard(
+                work: work,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WorkDetailScreen(work: work),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
 }

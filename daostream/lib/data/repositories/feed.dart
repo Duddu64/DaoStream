@@ -1,9 +1,11 @@
 import 'package:dart_nostr/dart_nostr.dart';
 
+import '../../core/nostr/imeta_parser.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
+import '../../domain/entities/work.dart';
 import '../../domain/repositories/feed_repository.dart';
 import '../../domain/services/nostr_signer.dart';
 import '../datasources/local_event_store.dart';
@@ -164,14 +166,67 @@ class FeedRepository implements IFeedRepository {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
-  }) {
-    return _nostrDataSource.publishPost(
-      content: content,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
+  }) async {
+    if (media.isEmpty && mentionedPubKeys.isEmpty) {
+      return _nostrDataSource.publishPost(
+        content: content,
+        signer: signer,
+        hashtags: hashtags,
+        referencedWork: referencedWork,
+        spoilerWarning: spoilerWarning,
+      );
+    }
+
+    final trimmed = content.trim();
+    if (trimmed.isEmpty && media.isEmpty) {
+      throw ArgumentError.value(content, 'content', 'Post não pode ser vazio.');
+    }
+
+    // Anexa URLs das mídias ao final do texto para interoperabilidade com outros clientes NOSTR.
+    final contentBuffer = StringBuffer(trimmed);
+    for (final asset in media) {
+      if (asset.url.isNotEmpty && !trimmed.contains(asset.url)) {
+        if (contentBuffer.isNotEmpty) contentBuffer.write('\n');
+        contentBuffer.write(asset.url);
+      }
+    }
+
+    final tags = <List<String>>[];
+    final seenTags = <String>{};
+    for (final rawTag in hashtags) {
+      final norm = rawTag.trim().toLowerCase().replaceFirst('#', '');
+      if (norm.isNotEmpty && seenTags.add(norm)) {
+        tags.add(['t', norm]);
+      }
+    }
+
+    final seenMentions = <String>{};
+    for (final pk in mentionedPubKeys) {
+      final norm = pk.trim().toLowerCase();
+      if (isValidHex64(norm) && seenMentions.add(norm)) {
+        tags.add(['p', norm]);
+      }
+    }
+
+    if (referencedWork != null) {
+      tags.add(['a', referencedWork.toTagValue()]);
+    }
+    if (spoilerWarning != null && spoilerWarning.trim().isNotEmpty) {
+      tags.add(['content-warning', spoilerWarning.trim()]);
+    }
+    for (final asset in media) {
+      tags.add(ImetaParser.toTag(asset));
+    }
+
+    final event = await _nostrDataSource.publishEvent(
+      kind: NostrKinds.shortTextNote,
+      content: contentBuffer.toString(),
+      tags: tags,
       signer: signer,
-      hashtags: hashtags,
-      referencedWork: referencedWork,
-      spoilerWarning: spoilerWarning,
     );
+    _localStore?.upsertEvent(event);
   }
 
   @override

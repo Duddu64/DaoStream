@@ -11,6 +11,7 @@ import 'presentation/controllers/auth_controller.dart';
 import 'presentation/controllers/library_controller.dart';
 import 'presentation/controllers/monetization_controller.dart';
 import 'presentation/controllers/offline_download_controller.dart';
+import 'presentation/controllers/post_bookmarks_controller.dart';
 import 'presentation/controllers/preferences_controller.dart';
 import 'presentation/controllers/theme_controller.dart';
 import 'presentation/screens/app_shell.dart';
@@ -40,6 +41,7 @@ class _MainAppState extends ConsumerState<MainApp> {
     unawaited(ref.read(persistentLocalEventStoreProvider).hydrate());
     unawaited(ref.read(libraryControllerProvider.notifier).hydrateFromLocal());
     unawaited(ref.read(offlineDownloadControllerProvider.notifier).hydrate());
+    unawaited(ref.read(postBookmarksProvider.notifier).hydrate());
     unawaited(ref.read(monetizationControllerProvider.notifier).syncSession());
   }
 

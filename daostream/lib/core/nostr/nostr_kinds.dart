@@ -26,6 +26,7 @@ abstract final class NostrKinds {
   // NIP-51 / NIP-65 / NIP-46 / BUD-01/02/03
   static const int muteList = 10000;
   static const int relayList = 10002;
+  static const int bookmarkList = 10003;
   static const int blossomServerList = 10063;
   static const int nip46NostrConnect = 24133;
   static const int blossomAuth = 24242;

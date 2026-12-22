@@ -97,6 +97,8 @@ class _PaginatedFeedRepo implements IFeedRepository {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
   }) async {}
 
   @override
@@ -239,6 +241,8 @@ class _FilterCapturingDataSource implements INostrDataSource {
     List<String> hashtags = const ['manhua'],
     AddressableCoordinate? referencedWork,
     String? spoilerWarning,
+    List<MediaAsset> media = const [],
+    List<String> mentionedPubKeys = const [],
   }) async {}
 }
 

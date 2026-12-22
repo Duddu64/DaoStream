@@ -136,6 +136,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   Widget build(BuildContext context) {
     final feedAsync = ref.watch(manhuaFeedProvider);
     final mode = ref.watch(feedTimelineModeProvider);
+    final activeHashtag = ref.watch(activeHashtagFilterProvider);
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
     final icons = ref.watch(daoIconsProvider);
     final themeConfig = ref.watch(daoThemeConfigProvider);
@@ -283,6 +284,22 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                   ),
                 ),
               ),
+              if (activeHashtag != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                  child: Row(
+                    children: [
+                      InputChip(
+                        avatar: const Icon(Icons.tag, size: 16),
+                        label: Text('Filtrando por #$activeHashtag'),
+                        onDeleted: () => ref
+                            .read(activeHashtagFilterProvider.notifier)
+                            .clear(),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: feedAsync.when(
                   loading: () => const FeedSkeletonList(),
