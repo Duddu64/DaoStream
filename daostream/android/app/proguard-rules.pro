@@ -25,7 +25,7 @@
 # Keep Start.io (StartApp) SDK classes for release R8 minification
 -keep class com.startapp.** { *; }
 -dontwarn com.startapp.**
--keep attributes Exceptions, InnerClasses, Signature, Deprecated, SourceFile, LineNumberTable, *Annotation*, EnclosingMethod
+-keepattributes Exceptions, InnerClasses, Signature, Deprecated, SourceFile, LineNumberTable, *Annotation*, EnclosingMethod
 
 # Keep Media3 / ExoPlayer classes used by video_player
 -keep class androidx.media3.** { *; }

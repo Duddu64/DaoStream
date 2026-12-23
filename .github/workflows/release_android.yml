@@ -28,6 +28,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: 'gradle'
+          cache-dependency-path: 'daostream/android/gradle/wrapper/gradle-wrapper.properties'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
