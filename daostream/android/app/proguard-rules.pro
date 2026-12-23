@@ -30,3 +30,7 @@
 # Keep Media3 / ExoPlayer classes used by video_player
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
+
+# Silence JVM-only StAX references inside transitive Apache Tika utilities
+-dontwarn javax.xml.stream.**
+-dontwarn org.apache.tika.**
