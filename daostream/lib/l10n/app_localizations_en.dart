@@ -37,6 +37,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Share recommendations, theories, or link a work (kind: 1)';
 
   @override
+  String get createVideoTitle => 'Publish Video / Clip (NIP-71)';
+
+  @override
+  String get createVideoSubtitle =>
+      'Vertical clips (Reels) or MP4/WebM reviews up to 25 MB';
+
+  @override
   String get createWorkTitle => 'Publish New Work';
 
   @override

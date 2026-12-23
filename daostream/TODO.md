@@ -136,4 +136,4 @@
 - [x] `PublishVideoScreen`, player leve no Feed e aba imersiva **Clipes/Reels** com pool de 1 player ativo
 
 ### S3 — Qualidade, Performance & Release `v0.4.0`
-- [ ] Auditoria de memória/performance, atualização de `relay/policy/daostream_policy.py` (`21`, `22`, `1984`, `10003`), l10n e release `v0.4.0`
+- [x] Auditoria de memória/performance (`cacheWidth` no carrossel de fotos, grade de mídia e posters de vídeo), enriquecimento do `DiagnosticsScreen` (LGPD, Start.io SDK, vídeo), atualização de `relay/policy/daostream_policy.py` (`21`, `22`, `1984`, `10003`) com testes Python, l10n PT/EN e bump para `v0.4.0+4`

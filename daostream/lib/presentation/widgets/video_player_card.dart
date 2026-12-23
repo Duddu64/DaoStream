@@ -437,6 +437,7 @@ class _PosterBackdrop extends StatelessWidget {
       return Image.network(
         posterUrl!,
         fit: BoxFit.cover,
+        cacheWidth: 960,
         errorBuilder: (_, _, _) => const _FallbackVideoSurface(),
       );
     }

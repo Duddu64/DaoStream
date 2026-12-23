@@ -723,6 +723,7 @@ class _PostMediaCarouselState extends State<_PostMediaCarousel> {
                         asset.url,
                         fit: BoxFit.cover,
                         width: double.infinity,
+                        cacheWidth: 1080,
                         errorBuilder: (_, _, _) => Container(
                           color: cs.surfaceContainerHighest,
                           alignment: Alignment.center,

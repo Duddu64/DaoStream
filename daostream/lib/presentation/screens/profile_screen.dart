@@ -858,6 +858,7 @@ class _UserMediaGridTab extends ConsumerWidget {
               child: Image.network(
                 entry.asset.url,
                 fit: BoxFit.cover,
+                cacheWidth: 420,
                 errorBuilder: (_, _, _) => Container(
                   color: cs.surfaceContainerHighest,
                   alignment: Alignment.center,

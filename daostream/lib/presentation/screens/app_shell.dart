@@ -117,10 +117,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                     color: theme.colorScheme.tertiary,
                   ),
                 ),
-                title: const Text('Publicar Vídeo / Clipe (NIP-71)'),
-                subtitle: const Text(
-                  'Clipes verticais (Reels) ou reviews MP4/WebM até 25 MB',
-                ),
+                title: Text(l10n.createVideoTitle),
+                subtitle: Text(l10n.createVideoSubtitle),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   Navigator.of(context).push(

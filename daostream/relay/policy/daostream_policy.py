@@ -4,10 +4,13 @@ Plugin oficial de writePolicy (JSONL stdin/stdout) para o relay curado DaoStream
 
 Regras aplicadas:
 - Aceita kinds do domínio DaoStream (35001 obra, 35002 capítulo, 35003 review,
-  35004 tema comunitário) e NIPs essenciais (0, 3, 5, 6, 7, 16, 1059, 1111,
-  1984, 1985, 9735, 10000, 10002, 10050, 10063, 30003, 30023, 30078).
+  35004 tema comunitário) e NIPs essenciais (0, 3, 5, 6, 7, 16, 21, 22, 1059,
+  1111, 1984, 1985, 9735, 10000, 10002, 10003, 10050, 10063, 30003, 30023,
+  30078).
 - Valida contrato `daostream.theme.v1` em eventos kind 35004 (exigindo tag `d`,
   `schema`, `title` e URL `https://` pública caso inclua `wallpaper`/`image`).
+- Valida eventos de vídeo NIP-71 (kinds 21 e 22), exigindo `title` e `imeta`
+  com URL `https://` pública (além de validar `thumb`/`image` públicos).
 - Para kind 1 (notas curtas), exige hashtag de domínio (manhua/manhwa/manga/webtoon/murim/daostream)
   ou referência `a` para obra `35001:` — eliminando ruído/spam global.
 - Bloqueia eventos futuros (> +15 min), payloads excessivos, pubkeys banidas
@@ -34,13 +37,16 @@ ALLOWED_KINDS = {
     6,      # NIP-18 Repost
     7,      # NIP-25 Reaction
     16,     # NIP-18 Generic repost
+    21,     # NIP-71 Video (horizontal / review)
+    22,     # NIP-71 Short video (vertical / Reels)
     1059,   # NIP-59 Gift Wrap (NIP-17 DMs)
     1111,   # NIP-22 Comments
     1984,   # NIP-56 Reports
     1985,   # NIP-32 Labels
     9735,   # NIP-57 Zap receipts
-    10000,  # NIP-51 Mute list
+    10000,  # NIP-51 Mute list (pubkeys + muted words)
     10002,  # NIP-65 Relay list
+    10003,  # NIP-51 Post Bookmark list
     10050,  # NIP-17 DM relay list
     10063,  # BUD-03 Blossom server list
     30003,  # NIP-51 Bookmark sets (Reading lists)
@@ -53,6 +59,7 @@ ALLOWED_KINDS = {
 }
 
 KIND_THEME = 35004
+VIDEO_KINDS = {21, 22}
 
 DOMAIN_HASHTAGS = {
     "manhua",
@@ -63,6 +70,9 @@ DOMAIN_HASHTAGS = {
     "xianxia",
     "cultivation",
     "daostream",
+    "anime",
+    "amv",
+    "review",
 }
 
 
@@ -108,6 +118,38 @@ def _validate_theme_event(tags: list) -> str | None:
         val = _first_tag(tags, url_tag)
         if val and not _is_public_https_url(val):
             return f"blocked: {url_tag} tag on kind 35004 must be a public https:// URL"
+    return None
+
+
+def _validate_video_event(tags: list) -> str | None:
+    if not _first_tag(tags, "title"):
+        return "blocked: missing title tag on NIP-71 video event"
+
+    thumb = _first_tag(tags, "thumb")
+    if thumb and not _is_public_https_url(thumb):
+        return "blocked: thumb tag on NIP-71 video must be a public https:// URL"
+
+    has_valid_video_url = False
+    for tag in tags:
+        if not isinstance(tag, list) or len(tag) < 2 or tag[0] != "imeta":
+            continue
+        for entry in tag[1:]:
+            if not isinstance(entry, str):
+                continue
+            parts = entry.strip().split(" ", 1)
+            if len(parts) != 2:
+                continue
+            k, v = parts[0].strip().lower(), parts[1].strip()
+            if k == "url":
+                if not _is_public_https_url(v):
+                    return "blocked: imeta url on NIP-71 video must be a public https:// URL"
+                has_valid_video_url = True
+            elif k in ("image", "fallback"):
+                if v and not _is_public_https_url(v):
+                    return f"blocked: imeta {k} on NIP-71 video must be a public https:// URL"
+
+    if not has_valid_video_url:
+        return "blocked: NIP-71 video event requires an imeta tag with a public https:// url"
     return None
 
 
@@ -172,6 +214,12 @@ def evaluate_event(
 
     if kind == KIND_THEME:
         err = _validate_theme_event(tags)
+        if err:
+            return ("reject", err)
+        return ("accept", "")
+
+    if kind in VIDEO_KINDS:
+        err = _validate_video_event(tags)
         if err:
             return ("reject", err)
         return ("accept", "")

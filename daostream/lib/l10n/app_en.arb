@@ -9,6 +9,8 @@
   "createSheetTitle": "Create on DaoStream",
   "createPostTitle": "New Feed Post",
   "createPostSubtitle": "Share recommendations, theories, or link a work (kind: 1)",
+  "createVideoTitle": "Publish Video / Clip (NIP-71)",
+  "createVideoSubtitle": "Vertical clips (Reels) or MP4/WebM reviews up to 25 MB",
   "createWorkTitle": "Publish New Work",
   "createWorkSubtitle": "Add a manga, manhwa, manhua, or webtoon (kind: 35001)",
   "createThemeTitle": "Theme Factory",

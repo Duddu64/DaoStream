@@ -7,11 +7,14 @@ import '../../core/crypto/catalog_envelope_crypto.dart';
 import '../../core/observability/app_logger.dart';
 import '../../core/observability/relay_telemetry.dart';
 import '../../core/providers/network.dart';
+import '../../data/datasources/app_preferences_store.dart';
 import '../../data/services/chapter_page_resolver.dart';
+import '../../domain/entities/legal_policy.dart';
 import '../../domain/entities/relay_status.dart';
 import '../../l10n/l10n.dart';
 import '../controllers/monetization_controller.dart';
 import '../controllers/offline_download_controller.dart';
+import '../controllers/preferences_controller.dart';
 import '../controllers/update_controller.dart';
 
 /// Tela de Diagnóstico Técnico do DaoStream (M1 — Observabilidade):
@@ -70,6 +73,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     required ChapterSourceRegistry sourceRegistry,
     required MonetizationState monetization,
     required CatalogKeyRing keyRing,
+    required AppPreferencesData prefs,
+    required bool sdkAdsActive,
     required List<LogEntry> entries,
   }) {
     final buf = StringBuffer()
@@ -82,12 +87,23 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       ..writeln(
         'Offline Downloads: $downloadedChapters chapter(s) (${_formatBytes(offlineBytes)})',
       )
+      ..writeln(
+        'Legal Consent: ${prefs.acceptedLegalVersion ?? 'pending'} '
+        '(current=${LegalPolicies.currentVersion}, 18+=${prefs.ageVerified18Plus}, '
+        'mutedWords=${prefs.mutedWords.length}, videoAutoplay=${prefs.videoAutoplayMode})',
+      )
       ..writeln('')
       ..writeln('## Gateway & Catalog Crypto')
       ..writeln('Gateway URL: ${config.gatewayApiUrl ?? 'disabled'}')
       ..writeln(
         'Plan: ${monetization.entitlement.tier.name} '
         '(ads=${monetization.shouldShowAds}, auth=${monetization.authenticatedSession})',
+      )
+      ..writeln(
+        'SDK Ads (Start.io): configured=${config.startioAppId != null}, '
+        'provider=${monetization.sdkAds.provider.name}, '
+        'active=$sdkAdsActive, '
+        'rewardedPass=${monetization.hasActiveRewardedPass}',
       )
       ..writeln(
         'Catalog Keys: ${keyRing.keyIds.length} loaded '
@@ -162,6 +178,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     required ChapterSourceRegistry sourceRegistry,
     required MonetizationState monetization,
     required CatalogKeyRing keyRing,
+    required AppPreferencesData prefs,
+    required bool sdkAdsActive,
     required List<LogEntry> entries,
   }) async {
     final report = _buildDiagnosticReport(
@@ -174,6 +192,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       sourceRegistry: sourceRegistry,
       monetization: monetization,
       keyRing: keyRing,
+      prefs: prefs,
+      sdkAdsActive: sdkAdsActive,
       entries: entries,
     );
     await Clipboard.setData(ClipboardData(text: report));
@@ -199,6 +219,10 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     final downloads = ref.watch(offlineDownloadControllerProvider);
     final sourceRegistry = ref.watch(chapterSourceRegistryProvider);
     final monetization = ref.watch(monetizationControllerProvider);
+    final prefs = ref.watch(appPreferencesProvider);
+    final sdkAdsActive = ref
+        .read(monetizationControllerProvider.notifier)
+        .canUseSdkAds(hasLegalConsent: prefs.hasAcceptedCurrentLegal);
     final keyRing = ref.watch(catalogKeyRingProvider);
     final logger = ref.watch(appLoggerProvider);
     final allEntries = logger.recentEntries;
@@ -231,6 +255,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               sourceRegistry: sourceRegistry,
               monetization: monetization,
               keyRing: keyRing,
+              prefs: prefs,
+              sdkAdsActive: sdkAdsActive,
               entries: allEntries.reversed.toList(growable: false),
             ),
           ),
@@ -286,6 +312,12 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                         value:
                             '${config.maxImageCacheBytes ~/ (1024 * 1024)} MB • máx. ${config.maxDecodedImageWidthPx}px',
                       ),
+                      _InfoRow(
+                        label: 'Políticas & LGPD',
+                        value: prefs.hasAcceptedCurrentLegal
+                            ? 'Aceito (v${prefs.acceptedLegalVersion}) • Autoplay: ${prefs.videoAutoplayMode}'
+                            : 'Pendente (v${LegalPolicies.currentVersion}) • Autoplay: ${prefs.videoAutoplayMode}',
+                      ),
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
@@ -302,6 +334,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                             sourceRegistry: sourceRegistry,
                             monetization: monetization,
                             keyRing: keyRing,
+                            prefs: prefs,
+                            sdkAdsActive: sdkAdsActive,
                             entries: allEntries.reversed.toList(
                               growable: false,
                             ),
@@ -357,6 +391,14 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                         value: monetization.shouldShowAds
                             ? 'Ativos (Free)'
                             : 'Desativados',
+                      ),
+                      _InfoRow(
+                        label: 'SDK Start.io',
+                        value: sdkAdsActive
+                            ? 'Elegível e ativo'
+                            : (config.startioAppId == null
+                                  ? 'Sem App ID neste build'
+                                  : 'Inativo (plano/consent/remoto)'),
                       ),
                       _InfoRow(
                         label: 'Chave AES-256 ativa',

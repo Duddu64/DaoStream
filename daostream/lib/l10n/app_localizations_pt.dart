@@ -37,6 +37,13 @@ class AppLocalizationsPt extends AppLocalizations {
       'Publique recomendações, teorias ou vincule uma obra (kind: 1)';
 
   @override
+  String get createVideoTitle => 'Publicar Vídeo / Clipe (NIP-71)';
+
+  @override
+  String get createVideoSubtitle =>
+      'Clipes verticais (Reels) ou reviews MP4/WebM até 25 MB';
+
+  @override
   String get createWorkTitle => 'Publicar nova obra';
 
   @override

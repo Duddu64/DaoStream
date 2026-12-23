@@ -152,6 +152,18 @@ abstract class AppLocalizations {
   /// **'Publique recomendações, teorias ou vincule uma obra (kind: 1)'**
   String get createPostSubtitle;
 
+  /// No description provided for @createVideoTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Publicar Vídeo / Clipe (NIP-71)'**
+  String get createVideoTitle;
+
+  /// No description provided for @createVideoSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Clipes verticais (Reels) ou reviews MP4/WebM até 25 MB'**
+  String get createVideoSubtitle;
+
   /// No description provided for @createWorkTitle.
   ///
   /// In pt, this message translates to:
