@@ -532,6 +532,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           }
                         },
                       ),
+                      const Divider(height: 20),
+                      Text(
+                        'Reprodução automática de vídeos (Clipes)',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Somente Wi-Fi'),
+                            selected: prefs.videoAutoplayMode == 'wifi',
+                            onSelected: (_) => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setVideoAutoplayMode('wifi'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Sempre'),
+                            selected: prefs.videoAutoplayMode == 'always',
+                            onSelected: (_) => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setVideoAutoplayMode('always'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Desativado'),
+                            selected: prefs.videoAutoplayMode == 'off',
+                            onSelected: (_) => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setVideoAutoplayMode('off'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

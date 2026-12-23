@@ -46,6 +46,17 @@ class PostEntity {
 
   bool get hasImages => imageMedia.isNotEmpty;
 
+  /// Vídeos anexados ao post (via `imeta` NIP-92 com MIME `video/*`).
+  List<MediaAsset> get videoMedia => media
+      .where(
+        (m) =>
+            m.mimeType != null &&
+            m.mimeType!.trim().toLowerCase().startsWith('video/'),
+      )
+      .toList(growable: false);
+
+  bool get hasVideos => videoMedia.isNotEmpty;
+
   /// Texto limpo removendo URLs soltas de imagens já renderizadas no carrossel.
   String get displayContent {
     if (media.isEmpty) return content;

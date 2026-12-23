@@ -122,6 +122,13 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
     return _update(state.copyWith(mutedWords: next));
   }
 
+  Future<void> setVideoAutoplayMode(String mode) {
+    if (!const {'wifi', 'always', 'off'}.contains(mode)) {
+      return Future<void>.value();
+    }
+    return _update(state.copyWith(videoAutoplayMode: mode));
+  }
+
   Future<void> _update(AppPreferencesData next) async {
     if (next == state) return;
     state = next;

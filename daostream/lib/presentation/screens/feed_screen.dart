@@ -24,6 +24,7 @@ import '../widgets/user_search_sheet.dart';
 import 'messages_screen.dart';
 import 'notifications_screen.dart';
 import 'reader_screen.dart';
+import 'reels_screen.dart';
 import 'theme_factory_screen.dart';
 import 'work_detail_screen.dart';
 
@@ -243,6 +244,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                   themeConfig.secondaryColor,
                 ],
                 onCreatePost: () => _openComposer(context),
+                onOpenReels: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ReelsScreen(),
+                    ),
+                  );
+                },
                 onOpenChapterAlert: (alert) {
                   ref
                       .read(chapterUpdatesControllerProvider.notifier)
@@ -479,6 +487,7 @@ class _StoriesHighlightsBar extends StatelessWidget {
   final Map<String, ChapterUpdateAlert> alertsByWorkKey;
   final List<Color> ringColors;
   final VoidCallback onCreatePost;
+  final VoidCallback onOpenReels;
   final ValueChanged<ChapterUpdateAlert> onOpenChapterAlert;
 
   const _StoriesHighlightsBar({
@@ -486,6 +495,7 @@ class _StoriesHighlightsBar extends StatelessWidget {
     this.alertsByWorkKey = const <String, ChapterUpdateAlert>{},
     required this.ringColors,
     required this.onCreatePost,
+    required this.onOpenReels,
     required this.onOpenChapterAlert,
   });
 
@@ -498,7 +508,7 @@ class _StoriesHighlightsBar extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        itemCount: works.length + 1,
+        itemCount: works.length + 2,
         separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
           if (index == 0) {
@@ -535,7 +545,48 @@ class _StoriesHighlightsBar extends StatelessWidget {
             );
           }
 
-          final work = works[index - 1];
+          if (index == 1) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onOpenReels,
+              child: SizedBox(
+                width: 64,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [ringColors.last, cs.tertiary],
+                        ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: cs.surfaceContainerHigh,
+                        child: Icon(
+                          Icons.play_circle_outline_rounded,
+                          color: cs.tertiary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Clipes',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final work = works[index - 2];
           final alert = alertsByWorkKey[work.canonicalKey];
           final hasNewChapter = alert != null;
           final badgeText = alert == null

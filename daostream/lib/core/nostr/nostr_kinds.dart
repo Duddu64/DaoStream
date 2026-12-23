@@ -16,7 +16,9 @@ abstract final class NostrKinds {
   static const int giftWrap = 1059;
   static const int dmRelayList = 10050;
 
-  // NIP-22 / NIP-56 / NIP-32 / NIP-57
+  // NIP-22 / NIP-56 / NIP-32 / NIP-57 / NIP-71
+  static const int video = 21;
+  static const int shortVideo = 22;
   static const int comment = 1111;
   static const int report = 1984;
   static const int label = 1985;

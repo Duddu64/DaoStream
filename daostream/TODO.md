@@ -132,8 +132,8 @@
 - [x] Hashtags `#tag` clicáveis com filtro no Feed, menções `@usuario` (`p` tags), Bookmarks de posts (`kind: 10003`) e aba/grade de **Mídia** + **Posts Salvos** no Perfil
 
 ### S2 — Compartilhamento de Vídeos & Feed de Clipes/Reels (NIP-71 + Blossom)
-- [ ] Protocolo NIP-71 (`kind: 21/22`) + upload Blossom de MP4/WebM até 25 MB com progresso e poster
-- [ ] `PublishVideoScreen`, player leve no Feed e aba imersiva **Clipes/Reels** com pool de 1 player ativo
+- [x] Protocolo NIP-71 (`kind: 21/22`) + upload Blossom de MP4/WebM até 25 MB com progresso e poster
+- [x] `PublishVideoScreen`, player leve no Feed e aba imersiva **Clipes/Reels** com pool de 1 player ativo
 
 ### S3 — Qualidade, Performance & Release `v0.4.0`
 - [ ] Auditoria de memória/performance, atualização de `relay/policy/daostream_policy.py` (`21`, `22`, `1984`, `10003`), l10n e release `v0.4.0`

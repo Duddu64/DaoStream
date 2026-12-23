@@ -20,6 +20,7 @@ class AppPreferencesData {
   final DateTime? acceptedLegalAt;
   final bool ageVerified18Plus;
   final Set<String> mutedWords;
+  final String videoAutoplayMode; // 'wifi' | 'always' | 'off'
   final DaoThemeConfig themeConfig;
   final ReaderExtraPreferences readerExtra;
 
@@ -37,6 +38,7 @@ class AppPreferencesData {
     this.acceptedLegalAt,
     this.ageVerified18Plus = false,
     this.mutedWords = const <String>{},
+    this.videoAutoplayMode = 'wifi',
     this.themeConfig = const DaoThemeConfig(),
     this.readerExtra = const ReaderExtraPreferences(),
   });
@@ -60,6 +62,7 @@ class AppPreferencesData {
     DateTime? acceptedLegalAt,
     bool? ageVerified18Plus,
     Set<String>? mutedWords,
+    String? videoAutoplayMode,
     DaoThemeConfig? themeConfig,
     ReaderExtraPreferences? readerExtra,
   }) {
@@ -93,6 +96,7 @@ class AppPreferencesData {
                   .where((e) => e.isNotEmpty),
             )
           : this.mutedWords,
+      videoAutoplayMode: videoAutoplayMode ?? this.videoAutoplayMode,
       themeConfig: nextThemeConfig,
       readerExtra: readerExtra ?? this.readerExtra,
     );
@@ -115,6 +119,7 @@ class AppPreferencesData {
       'acceptedLegalAt': acceptedLegalAt!.toUtc().toIso8601String(),
     'ageVerified18Plus': ageVerified18Plus,
     if (mutedWords.isNotEmpty) 'mutedWords': mutedWords.toList(growable: false),
+    'videoAutoplayMode': videoAutoplayMode,
     'themeConfig': themeConfig.toJson(),
     'readerExtra': readerExtra.toJson(),
   };
@@ -145,6 +150,12 @@ class AppPreferencesData {
         : const <String>{};
     final rawLegalVersion = json['acceptedLegalVersion'];
     final rawLegalAt = json['acceptedLegalAt'];
+    final rawAutoplay = json['videoAutoplayMode'];
+    final videoAutoplay =
+        rawAutoplay is String &&
+            const {'wifi', 'always', 'off'}.contains(rawAutoplay)
+        ? rawAutoplay
+        : 'wifi';
     final modeName = json['themeModeName'] is String
         ? json['themeModeName'] as String
         : 'dark';
@@ -182,6 +193,7 @@ class AppPreferencesData {
           : null,
       ageVerified18Plus: json['ageVerified18Plus'] == true,
       mutedWords: parsedMutedWords,
+      videoAutoplayMode: videoAutoplay,
       themeConfig: parsedTheme,
       readerExtra: parsedExtra,
     );
@@ -207,6 +219,7 @@ class AppPreferencesData {
           acceptedLegalAt == other.acceptedLegalAt &&
           ageVerified18Plus == other.ageVerified18Plus &&
           _setEquals(mutedWords, other.mutedWords) &&
+          videoAutoplayMode == other.videoAutoplayMode &&
           themeConfig == other.themeConfig &&
           readerExtra == other.readerExtra;
 
@@ -225,6 +238,7 @@ class AppPreferencesData {
     acceptedLegalAt,
     ageVerified18Plus,
     Object.hashAllUnordered(mutedWords),
+    videoAutoplayMode,
     themeConfig,
     readerExtra,
   );

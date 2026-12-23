@@ -16,6 +16,7 @@ import 'feed_screen.dart';
 import 'legal_documents_screen.dart';
 import 'library_screen.dart';
 import 'profile_screen.dart';
+import 'publish_video_screen.dart';
 import 'publish_work_screen.dart';
 import 'theme_factory_screen.dart';
 
@@ -105,6 +106,27 @@ class _AppShellState extends ConsumerState<AppShell> {
                     isScrollControlled: true,
                     showDragHandle: true,
                     builder: (_) => const PostComposerSheet(),
+                  );
+                },
+              ),
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: theme.colorScheme.tertiaryContainer,
+                  child: Icon(
+                    Icons.video_call_outlined,
+                    color: theme.colorScheme.tertiary,
+                  ),
+                ),
+                title: const Text('Publicar Vídeo / Clipe (NIP-71)'),
+                subtitle: const Text(
+                  'Clipes verticais (Reels) ou reviews MP4/WebM até 25 MB',
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PublishVideoScreen(),
+                    ),
                   );
                 },
               ),

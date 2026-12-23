@@ -37,6 +37,7 @@ class BlossomClient {
     int? height,
     String? blurhash,
     bool mirrorToAllServers = true,
+    Duration? timeoutOverride,
   }) async {
     if (bytes.isEmpty) {
       throw ArgumentError('Arquivo vazio não pode ser enviado ao Blossom.');
@@ -75,7 +76,7 @@ class BlossomClient {
               },
               body: bytes,
             )
-            .timeout(_timeout);
+            .timeout(timeoutOverride ?? _timeout);
 
         if (response.statusCode >= 200 && response.statusCode < 300) {
           final parsedUrl = _extractUrlFromUploadResponse(
@@ -202,6 +203,10 @@ class BlossomClient {
         return '.png';
       case 'image/avif':
         return '.avif';
+      case 'video/mp4':
+        return '.mp4';
+      case 'video/webm':
+        return '.webm';
       default:
         return '';
     }
