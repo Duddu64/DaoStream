@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../core/routing/daostream_deep_link.dart';
+import '../../data/services/device_hardware_service.dart';
 import '../../domain/entities/review.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/work.dart';
@@ -15,6 +16,7 @@ import '../controllers/profile_controller.dart';
 import '../controllers/user_profile_controller.dart';
 import '../widgets/creator_clips_grid_tab.dart';
 import '../widgets/post_card.dart';
+import '../widgets/qr_code_sheet.dart';
 import '../widgets/spoiler_shield.dart';
 import '../widgets/work_card.dart';
 import '../widgets/zap_dialog.dart';
@@ -157,13 +159,34 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
               title: Text(displayName),
               actions: [
                 IconButton(
-                  tooltip: 'Copiar npub',
-                  icon: const Icon(Icons.copy_rounded),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: npub));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('npub copiado!')),
+                  tooltip: 'QR Code do perfil',
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  onPressed: () => showProfileQrSheet(
+                    context,
+                    ref,
+                    pubKeyHex: normalizedPk,
+                    displayName: displayName,
+                    pictureUrl: profile?.pictureUrl,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Compartilhar perfil',
+                  icon: const Icon(Icons.share_outlined),
+                  onPressed: () async {
+                    final daoLink = DaoStreamDeepLink.buildProfileUri(
+                      normalizedPk,
                     );
+                    final openedNative = await ref
+                        .read(deviceHardwareServiceProvider)
+                        .shareText(
+                          text: '$displayName no DaoStream\n$daoLink\nnostr:$npub',
+                          subject: 'Perfil de $displayName no DaoStream',
+                        );
+                    if (!openedNative && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Link do perfil copiado!')),
+                      );
+                    }
                   },
                 ),
               ],

@@ -152,6 +152,12 @@
 ### Etapa 3 — Offline UX & Compartilhamento Nativo Android (`v0.5.0`)
 - [x] Faixa de status offline (`OfflineStatusBanner` + `ConnectivityManager` nativo) com atalho em 1 toque para Downloads Offline, compartilhamento nativo do Android (`Intent.ACTION_SEND`) em Posts, Clipes e Obras, e preparo da release `v0.5.0+6`
 
+### Etapa 4 — Deep Links Nativos (`daostream://` e `nostr:`) & QR Code de Perfil/Obra
+- [x] Codec NIP-19 puro-Dart (`npub`, `note`, `nprofile`, `nevent`, `naddr`) + parser/builders unificados `DaoStreamDeepLink` (`daostream://work|profile|post|clip` e `nostr:...`)
+- [x] `<intent-filter>` Android (`daostream` e `nostr`) em `AndroidManifest.xml`, canal nativo `app.daostream/deeplink` em `MainActivity.kt` (`onCreate` + `onNewIntent`) e `DeepLinkService` multiplataforma
+- [x] `DeepLinkNavigator` integrado ao `AppShell` (abre Perfil, Obra, Thread de Post ou Clipe/Reels com lookup cache-first + fallback em relay) e links de compartilhamento atualizados em Obras, Posts, Clipes e Perfis
+- [x] `DaoQrCodeView` (ISO/IEC 18004 via `package:qr` com zona silenciosa garantida) e modais `showProfileQrSheet` / `showWorkQrSheet` / `showOpenDeepLinkSheet` integrados em `ProfileScreen`, `UserProfileScreen` e `WorkDetailScreen`
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

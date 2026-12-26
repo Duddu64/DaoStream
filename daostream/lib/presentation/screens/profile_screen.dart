@@ -16,6 +16,7 @@ import '../controllers/user_profile_controller.dart';
 import '../widgets/creator_clips_grid_tab.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/post_card.dart';
+import '../widgets/qr_code_sheet.dart';
 import '../widgets/reading_stats_card.dart';
 import '../widgets/user_search_sheet.dart';
 import '../widgets/work_card.dart';
@@ -157,6 +158,18 @@ class ProfileScreen extends ConsumerWidget {
                 ],
               ),
               actions: [
+                IconButton(
+                  tooltip: 'Meu QR Code',
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  onPressed: () => showProfileQrSheet(
+                    context,
+                    ref,
+                    pubKeyHex: pubKeyHex,
+                    displayName: displayName,
+                    pictureUrl: profile?.pictureUrl,
+                    isOwnProfile: true,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Buscar usuários',
                   icon: const Icon(Icons.person_search_outlined),

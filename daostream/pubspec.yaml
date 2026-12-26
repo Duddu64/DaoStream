@@ -19,6 +19,7 @@ dependencies:
   http: ^1.6.0
   intl: any
   pointycastle: ^3.9.1
+  qr: ^3.0.2
   sqlite3: ^2.4.0
   sqlite3_flutter_libs: ^0.5.24
   startapp_sdk: ^1.0.1

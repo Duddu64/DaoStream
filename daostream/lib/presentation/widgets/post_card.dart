@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../core/routing/daostream_deep_link.dart';
 import '../../data/services/device_hardware_service.dart';
 import '../../domain/entities/interaction.dart';
 import '../../domain/entities/post.dart';
@@ -556,8 +557,12 @@ class _PostCardState extends ConsumerState<PostCard> {
                     final snippet = post.displayContent.length > 140
                         ? '${post.displayContent.substring(0, 140)}…'
                         : post.displayContent;
+                    final deepLink = DaoStreamDeepLink.buildPostUri(post.id);
+                    final nostrRef = DaoStreamDeepLink.buildPostNostrUri(
+                      post.id,
+                    );
                     final shareText =
-                        '$authorLabel no DaoStream:\n$snippet\nnostr:${post.id}';
+                        '$authorLabel no DaoStream:\n$snippet\n$deepLink\n$nostrRef';
                     final openedNative = await ref
                         .read(deviceHardwareServiceProvider)
                         .shareText(

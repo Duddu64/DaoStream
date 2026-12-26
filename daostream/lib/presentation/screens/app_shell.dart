@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/services/deep_link_service.dart';
 import '../../domain/entities/legal_policy.dart';
 import '../../l10n/l10n.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/update_controller.dart';
+import '../routing/deep_link_navigator.dart';
 import '../widgets/offline_status_banner.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/skeleton_loader.dart';
@@ -38,19 +40,38 @@ class _AppShellState extends ConsumerState<AppShell> {
   int _screenIndex = 0;
   // Montagem preguiçosa: só instancia abas secundárias na 1ª visita (alivia o boot).
   final Set<int> _mountedScreens = <int>{0};
+  StreamSubscription<String>? _deepLinkSub;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(
-          ref
-              .read(appUpdateControllerProvider.notifier)
-              .checkOnStartupIfEnabled(),
-        );
-      }
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(appUpdateControllerProvider.notifier)
+            .checkOnStartupIfEnabled(),
+      );
+      unawaited(_initDeepLinks());
     });
+  }
+
+  Future<void> _initDeepLinks() async {
+    final service = ref.read(deepLinkServiceProvider);
+    _deepLinkSub = service.links.listen((raw) {
+      if (!mounted) return;
+      unawaited(handleDaoStreamDeepLink(context, ref, raw));
+    });
+    final initial = await service.getInitialLink();
+    if (initial != null && mounted) {
+      await handleDaoStreamDeepLink(context, ref, initial);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_deepLinkSub?.cancel());
+    super.dispose();
   }
 
   static const _screens = <Widget>[

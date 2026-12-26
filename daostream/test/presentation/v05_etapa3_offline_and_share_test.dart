@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:daostream/core/nostr/nostr_kinds.dart';
 import 'package:daostream/core/nostr/nostr_parsers.dart';
+import 'package:daostream/core/routing/daostream_deep_link.dart';
 import 'package:daostream/data/repositories/video_repository.dart';
 import 'package:daostream/data/services/device_hardware_service.dart';
 import 'package:daostream/domain/entities/interaction.dart';
@@ -168,7 +169,14 @@ void main() {
 
     expect(spy.sharedCalls, hasLength(1));
     expect(spy.sharedCalls.first.text, contains('Recomendo demais'));
-    expect(spy.sharedCalls.first.text, contains('nostr:$eventId'));
+    expect(
+      spy.sharedCalls.first.text,
+      contains(DaoStreamDeepLink.buildPostUri(eventId)),
+    );
+    expect(
+      spy.sharedCalls.first.text,
+      contains(DaoStreamDeepLink.buildPostNostrUri(eventId)),
+    );
   });
 
   testWidgets('ReelsScreen invokes native shareText', (tester) async {
@@ -254,6 +262,13 @@ void main() {
 
     expect(spy.sharedCalls, hasLength(1));
     expect(spy.sharedCalls.first.subject, 'Tower of Dao');
-    expect(spy.sharedCalls.first.text, contains('nostr:${coord.toTagValue()}'));
+    expect(
+      spy.sharedCalls.first.text,
+      contains(DaoStreamDeepLink.buildWorkUri(coord)),
+    );
+    expect(
+      spy.sharedCalls.first.text,
+      contains(DaoStreamDeepLink.buildWorkNostrUri(coord)),
+    );
   });
 }

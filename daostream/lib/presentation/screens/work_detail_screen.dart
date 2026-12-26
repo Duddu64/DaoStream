@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
+import '../../core/routing/daostream_deep_link.dart';
 import '../../data/services/device_hardware_service.dart';
 import '../../data/services/external_url_launcher.dart';
 import '../../domain/entities/chapter.dart';
@@ -16,6 +17,7 @@ import '../controllers/work_detail_controller.dart';
 import '../utils/chapter_grouping.dart';
 import '../widgets/native_ad_card.dart';
 import '../widgets/post_composer_sheet.dart';
+import '../widgets/qr_code_sheet.dart';
 import '../widgets/work_detail/work_chapters_tab.dart';
 import '../widgets/work_detail/work_discussion_tab.dart';
 import '../widgets/work_detail/work_reviews_tab.dart';
@@ -180,12 +182,23 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
             title: Text(work.title),
             actions: [
               IconButton(
+                tooltip: 'QR Code da obra',
+                icon: const Icon(Icons.qr_code_2_rounded),
+                onPressed: () => showWorkQrSheet(context, ref, work: work),
+              ),
+              IconButton(
                 tooltip: 'Compartilhar obra',
                 icon: const Icon(Icons.share_outlined),
                 onPressed: () async {
+                  final daoLink = DaoStreamDeepLink.buildWorkUri(
+                    work.coordinate,
+                  );
+                  final nostrRef = DaoStreamDeepLink.buildWorkNostrUri(
+                    work.coordinate,
+                  );
                   final text =
                       '${work.title} (${work.workType.name.toUpperCase()}) no DaoStream\n'
-                      'nostr:${work.coordinate.toTagValue()}';
+                      '$daoLink\n$nostrRef';
                   final openedNative = await ref
                       .read(deviceHardwareServiceProvider)
                       .shareText(text: text, subject: work.title);

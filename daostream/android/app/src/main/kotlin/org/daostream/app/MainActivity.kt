@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -30,6 +31,7 @@ class MainActivity : FlutterActivity() {
         private const val UPDATER_CHANNEL = "app.daostream/updater"
         private const val NOTIFICATIONS_CHANNEL = "app.daostream/notifications"
         private const val DEVICE_CHANNEL = "app.daostream/device"
+        private const val DEEPLINK_CHANNEL = "app.daostream/deeplink"
         private const val CHAPTER_NOTIF_CHANNEL_ID = "daostream_chapters"
         private const val NIP55_REQUEST_CODE = 5501
         private const val NOTIF_PERMISSION_REQUEST_CODE = 5502
@@ -38,7 +40,33 @@ class MainActivity : FlutterActivity() {
     private var pendingNip55Result: MethodChannel.Result? = null
     private var pendingNotifPermissionResult: MethodChannel.Result? = null
     private var deviceChannel: MethodChannel? = null
+    private var deepLinkChannel: MethodChannel? = null
+    private var initialDeepLink: String? = null
     private var interceptVolumeKeys: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        initialDeepLink = extractDeepLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val uri = extractDeepLink(intent) ?: return
+        if (deepLinkChannel != null) {
+            deepLinkChannel?.invokeMethod("onDeepLink", uri)
+        } else {
+            initialDeepLink = uri
+        }
+    }
+
+    private fun extractDeepLink(intent: Intent?): String? {
+        if (intent == null || intent.action != Intent.ACTION_VIEW) return null
+        val data = intent.data ?: return null
+        val scheme = data.scheme?.lowercase() ?: return null
+        if (scheme != "daostream" && scheme != "nostr") return null
+        return data.toString()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -47,6 +75,26 @@ class MainActivity : FlutterActivity() {
         configureUpdaterChannel(flutterEngine)
         configureNotificationsChannel(flutterEngine)
         configureDeviceChannel(flutterEngine)
+        configureDeepLinkChannel(flutterEngine)
+    }
+
+    private fun configureDeepLinkChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEEPLINK_CHANNEL,
+        )
+        deepLinkChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInitialLink" -> {
+                    val link = initialDeepLink
+                    initialDeepLink = null
+                    result.success(link)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun configureDeviceChannel(flutterEngine: FlutterEngine) {

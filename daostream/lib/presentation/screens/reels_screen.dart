@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../core/routing/daostream_deep_link.dart';
 import '../../data/repositories/video_repository.dart';
 import '../../data/services/device_hardware_service.dart';
 import '../../domain/entities/interaction.dart';
@@ -590,11 +591,12 @@ class _ReelVideoPageState extends ConsumerState<_ReelVideoPage> {
                   color: Colors.white,
                   label: 'Enviar',
                   onTap: () async {
+                    final deepLink = DaoStreamDeepLink.buildClipUri(video.id);
                     final openedNative = await ref
                         .read(deviceHardwareServiceProvider)
                         .shareText(
                           text:
-                              '${video.title} — por $authorLabel no DaoStream\n${video.videoUrl}',
+                              '${video.title} — por $authorLabel no DaoStream\n$deepLink\n${video.videoUrl}',
                           subject: video.title,
                         );
                     if (!openedNative && context.mounted) {
