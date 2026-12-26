@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:startapp_sdk/startapp.dart';
+import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 
 import '../../core/observability/app_logger.dart';
 import '../../core/providers/network.dart';
@@ -433,13 +434,410 @@ class _StartIoBannerHostState extends State<_StartIoBannerHost> {
   }
 }
 
-final sdkAdAdapterProvider = Provider<ISdkAdAdapter>((ref) {
+/// Adaptador **Unity Ads (`unity_ads_plugin`)** para Android — excelente
+/// preenchimento em Vídeo Premiado (*Rewarded Video*) e Interstitial, usado
+/// individualmente ou como fallback automático do Start.io em caso de `204 No Fill`.
+class UnitySdkAdAdapter implements ISdkAdAdapter {
+  final String? _gameId;
+  final String bannerPlacementId;
+  final String interstitialPlacementId;
+  final String rewardedPlacementId;
+  final AppLogger? _logger;
+
+  bool _initialized = false;
+  bool? _lastTestMode;
+  bool _rewardedLoaded = false;
+  bool _loadingRewarded = false;
+
+  UnitySdkAdAdapter({
+    required String? gameId,
+    this.bannerPlacementId = 'Banner_Android',
+    this.interstitialPlacementId = 'Interstitial_Android',
+    this.rewardedPlacementId = 'Rewarded_Android',
+    AppLogger? logger,
+  }) : _gameId = gameId?.trim(),
+       _logger = logger;
+
+  @override
+  SdkAdProviderType get providerType => SdkAdProviderType.unity;
+
+  @override
+  bool get isSupportedOnPlatform =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  bool get isConfigured {
+    final id = _gameId;
+    return isSupportedOnPlatform && id != null && id.isNotEmpty;
+  }
+
+  @override
+  Future<void> configure({required bool testMode}) async {
+    if (!isConfigured) return;
+    if (_initialized && _lastTestMode == testMode) return;
+    _lastTestMode = testMode;
+    _rewardedLoaded = false;
+
+    final initCompleter = Completer<void>();
+    try {
+      await UnityAds.setPrivacyConsent(PrivacyConsentType.gdpr, true);
+      await UnityAds.setPrivacyConsent(PrivacyConsentType.ccpa, true);
+      await UnityAds.init(
+        gameId: _gameId!,
+        testMode: testMode,
+        onComplete: () {
+          _initialized = true;
+          _logger?.info(
+            'UnityAds',
+            'Unity Ads SDK inicializado (testMode=$testMode).',
+          );
+          if (!initCompleter.isCompleted) initCompleter.complete();
+        },
+        onFailed: (error, message) {
+          _logger?.warning(
+            'UnityAds',
+            'Falha ao inicializar Unity Ads ($error): $message',
+          );
+          if (!initCompleter.isCompleted) initCompleter.complete();
+        },
+      );
+      await initCompleter.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {},
+      );
+    } catch (e) {
+      _logger?.warning(
+        'UnityAds',
+        'Erro ao configurar Unity Ads SDK',
+        error: e,
+      );
+    }
+  }
+
+  Future<bool> _loadPlacement(String placementId) async {
+    final completer = Completer<bool>();
+    try {
+      await UnityAds.load(
+        placementId: placementId,
+        onComplete: (_) {
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onFailed: (_, error, message) {
+          _logger?.debug(
+            'UnityAds',
+            'Falha ao carregar placement $placementId ($error): $message',
+          );
+          if (!completer.isCompleted) completer.complete(false);
+        },
+      );
+      return await completer.future.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => false,
+      );
+    } catch (e) {
+      _logger?.warning(
+        'UnityAds',
+        'Exceção ao carregar placement $placementId',
+        error: e,
+      );
+      return false;
+    }
+  }
+
+  @override
+  Widget? buildBannerWidget({
+    required String placementTag,
+    VoidCallback? onImpression,
+    VoidCallback? onClick,
+  }) {
+    if (!isConfigured || !_initialized) return null;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: UnityBannerAd(
+          placementId: bannerPlacementId,
+          size: BannerSize.standard,
+          onShown: (_) => onImpression?.call(),
+          onClick: (_) => onClick?.call(),
+          onFailed: (_, error, message) {
+            _logger?.debug(
+              'UnityAds',
+              'Banner indisponível ($placementTag / $error): $message',
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<bool> showInterstitial({required String placementTag}) async {
+    if (!isConfigured) return false;
+    if (!_initialized) {
+      await configure(testMode: _lastTestMode ?? false);
+      if (!_initialized) return false;
+    }
+    final loaded = await _loadPlacement(interstitialPlacementId);
+    if (!loaded) return false;
+
+    final completer = Completer<bool>();
+    try {
+      await UnityAds.showVideoAd(
+        placementId: interstitialPlacementId,
+        onComplete: (_) {
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onSkipped: (_) {
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onFailed: (_, error, message) {
+          _logger?.warning(
+            'UnityAds',
+            'Falha ao exibir interstitial ($error): $message',
+          );
+          if (!completer.isCompleted) completer.complete(false);
+        },
+      );
+      return await completer.future.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () => false,
+      );
+    } catch (e) {
+      _logger?.warning(
+        'UnityAds',
+        'Erro ao exibir interstitial Unity',
+        error: e,
+      );
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> preloadRewardedVideo({required String placementTag}) async {
+    if (!isConfigured) return false;
+    if (_rewardedLoaded || _loadingRewarded) return _rewardedLoaded;
+    if (!_initialized) {
+      await configure(testMode: _lastTestMode ?? false);
+      if (!_initialized) return false;
+    }
+    _loadingRewarded = true;
+    try {
+      final loaded = await _loadPlacement(rewardedPlacementId);
+      _rewardedLoaded = loaded;
+      return loaded;
+    } finally {
+      _loadingRewarded = false;
+    }
+  }
+
+  @override
+  Future<bool> showRewardedVideo({required String placementTag}) async {
+    if (!isConfigured) return false;
+    if (!_initialized) {
+      await configure(testMode: _lastTestMode ?? false);
+      if (!_initialized) return false;
+    }
+    if (!_rewardedLoaded) {
+      final loaded = await _loadPlacement(rewardedPlacementId);
+      if (!loaded) return false;
+    }
+    _rewardedLoaded = false;
+
+    final completer = Completer<bool>();
+    try {
+      await UnityAds.showVideoAd(
+        placementId: rewardedPlacementId,
+        onComplete: (_) {
+          if (!completer.isCompleted) completer.complete(true);
+        },
+        onSkipped: (_) {
+          if (!completer.isCompleted) completer.complete(false);
+        },
+        onFailed: (_, error, message) {
+          _logger?.warning(
+            'UnityAds',
+            'Falha ao exibir vídeo premiado Unity ($error): $message',
+          );
+          if (!completer.isCompleted) completer.complete(false);
+        },
+      );
+      return await completer.future.timeout(
+        const Duration(seconds: 120),
+        onTimeout: () => false,
+      );
+    } catch (e) {
+      _logger?.warning(
+        'UnityAds',
+        'Erro ao exibir vídeo premiado Unity',
+        error: e,
+      );
+      return false;
+    }
+  }
+}
+
+/// Adaptador em **cascata (Waterfall)** que tenta múltiplos SDKs em ordem de
+/// prioridade (ex.: Start.io → Unity Ads). Se o primário devolver `204 No Fill`
+/// ou timeout, cai automaticamente no secundário sem exibir erro ao usuário.
+class WaterfallSdkAdAdapter implements ISdkAdAdapter {
+  final List<ISdkAdAdapter> _adapters;
+  final AppLogger? _logger;
+
+  WaterfallSdkAdAdapter(List<ISdkAdAdapter> adapters, {AppLogger? logger})
+    : _adapters = List<ISdkAdAdapter>.unmodifiable(
+        adapters.where((a) => a.isConfigured),
+      ),
+      _logger = logger;
+
+  List<ISdkAdAdapter> get activeAdapters => _adapters;
+
+  @override
+  SdkAdProviderType get providerType => SdkAdProviderType.auto;
+
+  @override
+  bool get isSupportedOnPlatform =>
+      _adapters.any((a) => a.isSupportedOnPlatform);
+
+  @override
+  bool get isConfigured => _adapters.isNotEmpty;
+
+  @override
+  Future<void> configure({required bool testMode}) async {
+    if (_adapters.isEmpty) return;
+    await Future.wait(
+      _adapters.map((adapter) => adapter.configure(testMode: testMode)),
+    );
+  }
+
+  @override
+  Widget? buildBannerWidget({
+    required String placementTag,
+    VoidCallback? onImpression,
+    VoidCallback? onClick,
+  }) {
+    for (final adapter in _adapters) {
+      final widget = adapter.buildBannerWidget(
+        placementTag: placementTag,
+        onImpression: onImpression,
+        onClick: onClick,
+      );
+      if (widget != null) return widget;
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> preloadRewardedVideo({required String placementTag}) async {
+    if (_adapters.isEmpty) return false;
+    final results = await Future.wait(
+      _adapters.map(
+        (adapter) => adapter.preloadRewardedVideo(placementTag: placementTag),
+      ),
+    );
+    return results.any((ok) => ok);
+  }
+
+  @override
+  Future<bool> showInterstitial({required String placementTag}) async {
+    for (final adapter in _adapters) {
+      final shown = await adapter.showInterstitial(placementTag: placementTag);
+      if (shown) return true;
+      _logger?.debug(
+        'AdWaterfall',
+        'Interstitial sem preenchimento em ${adapter.providerType.name}; tentando próximo provedor...',
+      );
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> showRewardedVideo({required String placementTag}) async {
+    for (final adapter in _adapters) {
+      final rewarded = await adapter.showRewardedVideo(
+        placementTag: placementTag,
+      );
+      if (rewarded) return true;
+      _logger?.info(
+        'AdWaterfall',
+        'Vídeo premiado indisponível em ${adapter.providerType.name}; acionando fallback automático...',
+      );
+    }
+    return false;
+  }
+}
+
+/// Registro central de adaptadores SDK configurados no build atual,
+/// resolvendo dinamicamente o modo selecionado no Painel Admin (`none`, `startio`, `unity`, `auto`).
+class SdkAdAdapterRegistry {
+  final ISdkAdAdapter startio;
+  final ISdkAdAdapter unity;
+  final ISdkAdAdapter waterfall;
+  final ISdkAdAdapter defaultAdapter;
+
+  SdkAdAdapterRegistry({
+    required this.startio,
+    required this.unity,
+    AppLogger? logger,
+  }) : waterfall = WaterfallSdkAdAdapter(
+         <ISdkAdAdapter>[startio, unity],
+         logger: logger,
+       ),
+       defaultAdapter = _pickDefault(startio, unity, logger);
+
+  static ISdkAdAdapter _pickDefault(
+    ISdkAdAdapter startio,
+    ISdkAdAdapter unity,
+    AppLogger? logger,
+  ) {
+    if (startio.isConfigured && unity.isConfigured) {
+      return WaterfallSdkAdAdapter(<ISdkAdAdapter>[startio, unity], logger: logger);
+    }
+    if (startio.isConfigured) return startio;
+    if (unity.isConfigured) return unity;
+    return const NoOpSdkAdAdapter();
+  }
+
+  ISdkAdAdapter resolve(SdkAdProviderType requested) {
+    return switch (requested) {
+      SdkAdProviderType.none => const NoOpSdkAdAdapter(),
+      SdkAdProviderType.startio =>
+        startio.isConfigured ? startio : const NoOpSdkAdAdapter(),
+      SdkAdProviderType.unity =>
+        unity.isConfigured ? unity : const NoOpSdkAdAdapter(),
+      SdkAdProviderType.auto =>
+        waterfall.isConfigured ? waterfall : const NoOpSdkAdAdapter(),
+    };
+  }
+}
+
+final sdkAdRegistryProvider = Provider<SdkAdAdapterRegistry>((ref) {
   final config = ref.watch(appConfigProvider);
   final logger = ref.read(appLoggerProvider);
-  if (!config.enableAds) return const NoOpSdkAdAdapter();
-  final adapter = StartIoSdkAdAdapter(
+  if (!config.enableAds) {
+    return SdkAdAdapterRegistry(
+      startio: const NoOpSdkAdAdapter(),
+      unity: const NoOpSdkAdAdapter(),
+      logger: logger,
+    );
+  }
+  final startio = StartIoSdkAdAdapter(
     appId: config.startioAppId,
     logger: logger,
   );
-  return adapter.isConfigured ? adapter : const NoOpSdkAdAdapter();
+  final unity = UnitySdkAdAdapter(
+    gameId: config.unityGameIdAndroid,
+    bannerPlacementId: config.unityBannerPlacement,
+    interstitialPlacementId: config.unityInterstitialPlacement,
+    rewardedPlacementId: config.unityRewardedPlacement,
+    logger: logger,
+  );
+  return SdkAdAdapterRegistry(
+    startio: startio.isConfigured ? startio : const NoOpSdkAdAdapter(),
+    unity: unity.isConfigured ? unity : const NoOpSdkAdAdapter(),
+    logger: logger,
+  );
+});
+
+final sdkAdAdapterProvider = Provider<ISdkAdAdapter>((ref) {
+  return ref.watch(sdkAdRegistryProvider).defaultAdapter;
 });

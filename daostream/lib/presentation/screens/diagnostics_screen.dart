@@ -100,7 +100,8 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         '(ads=${monetization.shouldShowAds}, auth=${monetization.authenticatedSession})',
       )
       ..writeln(
-        'SDK Ads (Start.io): configured=${config.startioAppId != null}, '
+        'SDK Ads: startioConfigured=${config.startioAppId != null}, '
+        'unityConfigured=${config.unityGameIdAndroid != null}, '
         'provider=${monetization.sdkAds.provider.name}, '
         'active=$sdkAdsActive, '
         'rewardedPass=${monetization.hasActiveRewardedPass}',

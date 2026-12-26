@@ -116,7 +116,8 @@ class UserEntitlement {
 enum SdkAdProviderType {
   none('none'),
   startio('startio'),
-  unity('unity');
+  unity('unity'),
+  auto('auto');
 
   final String wireName;
   const SdkAdProviderType(this.wireName);

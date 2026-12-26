@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/services/external_url_launcher.dart';
-import '../../data/services/sdk_ad_service.dart';
 import '../../domain/entities/monetization.dart';
 import '../controllers/monetization_controller.dart';
 import '../controllers/preferences_controller.dart';
@@ -280,9 +279,9 @@ class SdkBannerAdSlot extends ConsumerWidget {
     if (!notifier.canUseSdkAds(hasLegalConsent: hasConsent)) {
       return const SizedBox.shrink();
     }
-    final widget = ref
-        .read(sdkAdAdapterProvider)
-        .buildBannerWidget(placementTag: placementTag);
+    final widget = notifier.activeSdkAdapter.buildBannerWidget(
+      placementTag: placementTag,
+    );
     if (widget == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 8),

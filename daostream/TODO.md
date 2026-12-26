@@ -169,6 +169,10 @@
 - [x] **Enquetes da Comunidade (NIP-88 `kind: 1018` / `1068`):** criador de 2–4 opções + duração (`24h`/`3d`/`7d`) no `PostComposerSheet`, card interativo `PollCardWidget` com barras animadas de porcentagem, voto otimista instantâneo e atualização da política `relay/policy/daostream_policy.py`
 - [x] **Sequência de Leitura (*Reading Streak*) & Histórico Cronológico:** `ReadingStreakController` persistido localmente, registro automático a cada capítulo lido em `LibraryController`, mini-calendário de 7 dias + contador de sequência no `ReadingStatsCard` e tela dedicada `ReadingHistoryScreen` acessível pelo Perfil e pela Biblioteca
 
+### Etapa 7 — Resiliência de Monetização (Unity Ads + Cascata Automática Start.io → Unity)
+- [x] Adaptador nativo Android **`UnitySdkAdAdapter`** (`unity_ads_plugin` + `UNITY_GAME_ID_ANDROID` via `--dart-define` / GitHub Secret + regras R8 ProGuard + consentimento LGPD/GDPR/CCPA)
+- [x] **`WaterfallSdkAdAdapter`** + modo remoto **`auto`** no Gateway (`cloudflare-worker/src/ads.js`), Painel Admin e `MonetizationController`: pré-carrega ambos os SDKs em paralelo e faz failover automático de Rewarded Video e Interstitial (Start.io → Unity Ads) em caso de `204 No Fill` ou timeout, preservando zero inicialização para Plus/Pro e antes do consentimento LGPD
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

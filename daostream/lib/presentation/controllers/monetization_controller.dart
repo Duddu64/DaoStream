@@ -180,20 +180,18 @@ class MonetizationController extends Notifier<MonetizationState> {
         lastSyncedAt: DateTime.now().toUtc(),
       );
 
-      // Só inicializa SDK de anúncios (Start.io) se: conta Free + consentimento LGPD +
-      // kill-switch remoto ligado + plataforma Android configurada.
+      // Só inicializa SDK de anúncios (Start.io / Unity / Cascata) se: conta Free +
+      // consentimento LGPD + kill-switch remoto ligado + plataforma Android configurada.
       final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
       if (canUseSdkAds(hasLegalConsent: hasConsent)) {
         final cfg = ref.read(appConfigProvider);
         unawaited(
-          ref
-              .read(sdkAdAdapterProvider)
-              .configure(
-                testMode:
-                    cfg.sdkAdsTestMode ||
-                    result.sdkAds.testMode ||
-                    cfg.environment != AppEnvironment.prod,
-              ),
+          activeSdkAdapter.configure(
+            testMode:
+                cfg.sdkAdsTestMode ||
+                result.sdkAds.testMode ||
+                cfg.environment != AppEnvironment.prod,
+          ),
         );
       }
 
@@ -251,13 +249,33 @@ class MonetizationController extends Notifier<MonetizationState> {
     );
   }
 
-  /// Verifica se o SDK de anúncios (Start.io / Unity) pode operar nesta sessão.
+  /// Resolve o adaptador SDK efetivo para a configuração remota atual
+  /// (`none`, `startio`, `unity` ou `auto` em cascata), preservando overrides em testes.
+  ISdkAdAdapter get activeSdkAdapter {
+    final requested = state.sdkAds.provider;
+    if (requested == SdkAdProviderType.none) {
+      return const NoOpSdkAdAdapter();
+    }
+    final registry = ref.read(sdkAdRegistryProvider);
+    final injected = ref.read(sdkAdAdapterProvider);
+    if (!identical(injected, registry.defaultAdapter)) {
+      if (injected.isConfigured &&
+          (injected.providerType == requested ||
+              injected.providerType == SdkAdProviderType.auto ||
+              requested == SdkAdProviderType.auto)) {
+        return injected;
+      }
+      return const NoOpSdkAdAdapter();
+    }
+    return registry.resolve(requested);
+  }
+
+  /// Verifica se o SDK de anúncios (Start.io / Unity / Cascata) pode operar nesta sessão.
   /// Garante: 0 inicialização para Plus/Pro, respeito à LGPD e kill-switch remoto.
   bool canUseSdkAds({required bool hasLegalConsent}) {
     if (!state.shouldShowAds || !hasLegalConsent) return false;
     if (!state.sdkAds.isEnabled) return false;
-    final adapter = ref.read(sdkAdAdapterProvider);
-    return adapter.isConfigured && adapter.providerType == state.sdkAds.provider;
+    return activeSdkAdapter.isConfigured;
   }
 
   /// Registra conclusão de capítulo e exibe interstitial apenas se elegível pelo cooldown
@@ -272,9 +290,9 @@ class MonetizationController extends Notifier<MonetizationState> {
     );
     if (!eligible) return false;
 
-    final shown = await ref
-        .read(sdkAdAdapterProvider)
-        .showInterstitial(placementTag: 'reader_chapter_end');
+    final shown = await activeSdkAdapter.showInterstitial(
+      placementTag: 'reader_chapter_end',
+    );
     if (shown) {
       _interstitialPolicy.markShown(now: now);
     }
@@ -285,9 +303,9 @@ class MonetizationController extends Notifier<MonetizationState> {
   Future<bool> preloadRewardedVideoIfEligible() async {
     final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
     if (!canUseSdkAds(hasLegalConsent: hasConsent)) return false;
-    return ref
-        .read(sdkAdAdapterProvider)
-        .preloadRewardedVideo(placementTag: 'rewarded_ad_free_pass');
+    return activeSdkAdapter.preloadRewardedVideo(
+      placementTag: 'rewarded_ad_free_pass',
+    );
   }
 
   /// Vídeo premiado voluntário: se o usuário completar o vídeo, concede passe
@@ -296,9 +314,9 @@ class MonetizationController extends Notifier<MonetizationState> {
     final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
     if (!canUseSdkAds(hasLegalConsent: hasConsent)) return null;
 
-    final completed = await ref
-        .read(sdkAdAdapterProvider)
-        .showRewardedVideo(placementTag: 'rewarded_ad_free_pass');
+    final completed = await activeSdkAdapter.showRewardedVideo(
+      placementTag: 'rewarded_ad_free_pass',
+    );
     if (!completed) return null;
 
     final minutes = state.sdkAds.rewardedAdFreeMinutes;

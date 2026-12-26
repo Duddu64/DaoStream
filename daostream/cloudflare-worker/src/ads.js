@@ -11,7 +11,7 @@ const VALID_PLACEMENTS = new Set([
   'catalog_banner',
 ]);
 const VALID_EVENT_TYPES = new Set(['impression', 'click']);
-const VALID_SDK_PROVIDERS = new Set(['none', 'startio', 'unity']);
+const VALID_SDK_PROVIDERS = new Set(['none', 'startio', 'unity', 'auto']);
 
 export function normalizeSdkProvider(raw) {
   const norm = String(raw || 'none').trim().toLowerCase();

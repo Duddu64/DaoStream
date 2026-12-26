@@ -51,6 +51,21 @@ class AppConfig {
   static const String _envStartioAppId = String.fromEnvironment(
     'STARTIO_APP_ID',
   );
+  static const String _envUnityGameIdAndroid = String.fromEnvironment(
+    'UNITY_GAME_ID_ANDROID',
+  );
+  static const String _envUnityBannerPlacement = String.fromEnvironment(
+    'UNITY_BANNER_PLACEMENT',
+    defaultValue: 'Banner_Android',
+  );
+  static const String _envUnityInterstitialPlacement = String.fromEnvironment(
+    'UNITY_INTERSTITIAL_PLACEMENT',
+    defaultValue: 'Interstitial_Android',
+  );
+  static const String _envUnityRewardedPlacement = String.fromEnvironment(
+    'UNITY_REWARDED_PLACEMENT',
+    defaultValue: 'Rewarded_Android',
+  );
   static const bool _envSdkAdsTestMode = bool.fromEnvironment(
     'SDK_ADS_TEST_MODE',
     defaultValue: false,
@@ -75,6 +90,10 @@ class AppConfig {
   final bool enableThirdPartySources;
   final bool enableAds;
   final String? startioAppId;
+  final String? unityGameIdAndroid;
+  final String unityBannerPlacement;
+  final String unityInterstitialPlacement;
+  final String unityRewardedPlacement;
   final bool sdkAdsTestMode;
   final String? gatewayApiUrl;
   final String updateGithubRepo;
@@ -92,6 +111,10 @@ class AppConfig {
     this.enableThirdPartySources = true,
     this.enableAds = true,
     this.startioAppId,
+    this.unityGameIdAndroid,
+    this.unityBannerPlacement = 'Banner_Android',
+    this.unityInterstitialPlacement = 'Interstitial_Android',
+    this.unityRewardedPlacement = 'Rewarded_Android',
     this.sdkAdsTestMode = false,
     this.gatewayApiUrl,
     this.updateGithubRepo = 'Duddu64/DaoStream',
@@ -108,6 +131,10 @@ class AppConfig {
       enableThirdPartySources: _envEnableThirdPartySources,
       enableAds: _envEnableAds,
       startioAppId: _envStartioAppId,
+      unityGameIdAndroid: _envUnityGameIdAndroid,
+      unityBannerPlacement: _envUnityBannerPlacement,
+      unityInterstitialPlacement: _envUnityInterstitialPlacement,
+      unityRewardedPlacement: _envUnityRewardedPlacement,
       sdkAdsTestMode: _envSdkAdsTestMode,
       gatewayApiUrl: _envGatewayApiUrl,
       updateGithubRepo: _envUpdateRepo,
@@ -124,6 +151,10 @@ class AppConfig {
     bool enableThirdPartySources = true,
     bool enableAds = true,
     String? startioAppId,
+    String? unityGameIdAndroid,
+    String unityBannerPlacement = 'Banner_Android',
+    String unityInterstitialPlacement = 'Interstitial_Android',
+    String unityRewardedPlacement = 'Rewarded_Android',
     bool sdkAdsTestMode = false,
     String? gatewayApiUrl,
     String updateGithubRepo = 'Duddu64/DaoStream',
@@ -174,6 +205,18 @@ class AppConfig {
       startioAppId: (startioAppId ?? '').trim().isEmpty
           ? null
           : startioAppId!.trim(),
+      unityGameIdAndroid: (unityGameIdAndroid ?? '').trim().isEmpty
+          ? null
+          : unityGameIdAndroid!.trim(),
+      unityBannerPlacement: unityBannerPlacement.trim().isEmpty
+          ? 'Banner_Android'
+          : unityBannerPlacement.trim(),
+      unityInterstitialPlacement: unityInterstitialPlacement.trim().isEmpty
+          ? 'Interstitial_Android'
+          : unityInterstitialPlacement.trim(),
+      unityRewardedPlacement: unityRewardedPlacement.trim().isEmpty
+          ? 'Rewarded_Android'
+          : unityRewardedPlacement.trim(),
       sdkAdsTestMode: sdkAdsTestMode,
       gatewayApiUrl:
           (gatewayApiUrl ?? '').trim().toLowerCase() == 'none'

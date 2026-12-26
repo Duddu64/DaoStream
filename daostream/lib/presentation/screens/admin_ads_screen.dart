@@ -337,6 +337,7 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
                             const SizedBox(height: 12),
                             DropdownButtonFormField<SdkAdProviderType>(
                               initialValue: _sdkProvider,
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'Rede SDK Android (Kill-switch remoto)',
                                 border: OutlineInputBorder(),
@@ -345,15 +346,31 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
                               items: const [
                                 DropdownMenuItem(
                                   value: SdkAdProviderType.none,
-                                  child: Text('Desativado (apenas Nativos & Afiliados)'),
+                                  child: Text(
+                                    'Desativado (apenas Nativos & Afiliados)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                DropdownMenuItem(
+                                  value: SdkAdProviderType.auto,
+                                  child: Text(
+                                    'Automático (Start.io + fallback Unity)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                                 DropdownMenuItem(
                                   value: SdkAdProviderType.startio,
-                                  child: Text('Start.io (Recomendado APK direto)'),
+                                  child: Text(
+                                    'Start.io (Apenas Start.io)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                                 DropdownMenuItem(
                                   value: SdkAdProviderType.unity,
-                                  child: Text('Unity Ads (Futuro / Jogos)'),
+                                  child: Text(
+                                    'Unity Ads (Apenas Unity Ads)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ],
                               onChanged: (v) {
@@ -402,7 +419,7 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
                             SwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               title: const Text(
-                                'Modo de teste Start.io (anúncios fictícios)',
+                                'Modo de teste dos SDKs (anúncios fictícios)',
                               ),
                               subtitle: const Text(
                                 'Ative apenas para validar o SDK sem gerar cliques inválidos; deixe desativado em produção.',

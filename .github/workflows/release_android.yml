@@ -69,10 +69,14 @@ jobs:
       - name: Build signed Android release APK
         env:
           STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
+          UNITY_GAME_ID_ANDROID: ${{ secrets.UNITY_GAME_ID_ANDROID }}
         run: |
           EXTRA_DEFINES=""
           if [ -n "$STARTIO_APP_ID" ]; then
-            EXTRA_DEFINES="--dart-define=STARTIO_APP_ID=$STARTIO_APP_ID"
+            EXTRA_DEFINES="$EXTRA_DEFINES --dart-define=STARTIO_APP_ID=$STARTIO_APP_ID"
+          fi
+          if [ -n "$UNITY_GAME_ID_ANDROID" ]; then
+            EXTRA_DEFINES="$EXTRA_DEFINES --dart-define=UNITY_GAME_ID_ANDROID=$UNITY_GAME_ID_ANDROID"
           fi
           flutter build apk --release --dart-define=APP_ENV=prod $EXTRA_DEFINES
 

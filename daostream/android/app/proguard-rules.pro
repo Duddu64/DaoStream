@@ -27,6 +27,10 @@
 -dontwarn com.startapp.**
 -keepattributes Exceptions, InnerClasses, Signature, Deprecated, SourceFile, LineNumberTable, *Annotation*, EnclosingMethod
 
+# Keep Unity Ads SDK classes for release R8 minification
+-keep class com.unity3d.** { *; }
+-dontwarn com.unity3d.**
+
 # Keep Media3 / ExoPlayer classes used by video_player
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
