@@ -135,6 +135,10 @@ class PersistentLocalEventStore implements IManagedLocalEventStore {
   int reindexCatalogEvents() => _delegate.reindexCatalogEvents();
 
   @override
+  Future<int> reindexCatalogEventsChunked({int chunkSize = 20}) =>
+      _delegate.reindexCatalogEventsChunked(chunkSize: chunkSize);
+
+  @override
   List<ChapterEntity> getChaptersForWork(
     AddressableCoordinate workCoordinate, {
     String? language,

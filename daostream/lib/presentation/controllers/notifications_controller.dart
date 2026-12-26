@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dart_nostr/dart_nostr.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -116,57 +118,94 @@ final notificationsLastSeenProvider =
     );
 
 /// Stream ao vivo da Central de Notificações (respostas NIP-10/22, menções `#p`,
-/// curtidas NIP-25, reposts NIP-18 e zaps NIP-57 validados).
+/// curtidas NIP-25, reposts NIP-18 e zaps NIP-57 validados) com *coalescing*
+/// de 200ms para evitar rebuilds em cascata durante rajadas iniciais.
 final notificationsProvider =
-    StreamProvider.autoDispose<List<AppNotificationEntity>>((ref) async* {
-      final session = await ref.watch(authControllerProvider.future);
-      if (!session.isAuthenticated) {
-        yield const <AppNotificationEntity>[];
-        return;
+    StreamProvider.autoDispose<List<AppNotificationEntity>>((ref) {
+      final controller = StreamController<List<AppNotificationEntity>>();
+      StreamSubscription<NostrEvent>? sub;
+      Timer? coalesceTimer;
+      var dirty = false;
+      final byId = <String, AppNotificationEntity>{};
+
+      void flush() {
+        coalesceTimer?.cancel();
+        coalesceTimer = null;
+        if (!dirty || controller.isClosed) return;
+        dirty = false;
+        final sorted = byId.values.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        controller.add(List<AppNotificationEntity>.unmodifiable(sorted));
       }
 
-      final myPk = session.pubKeyHex!.toLowerCase();
+      ref.onDispose(() {
+        coalesceTimer?.cancel();
+        sub?.cancel();
+        controller.close();
+      });
+
+      ref.watch(authControllerProvider);
       final mutedPubKeys = ref.watch(mutedPubKeysProvider);
       final dataSource = ref.watch(nostrDataSourceProvider);
       final interactionMapper = InteractionMapper(
         validator: ref.read(nostrEventValidatorProvider),
       );
 
-      final byId = <String, AppNotificationEntity>{};
-      yield const <AppNotificationEntity>[];
-
-      try {
-        await dataSource.initRelays();
-        await for (final event in dataSource.subscribeFilters([
-          NostrFilter(
-            kinds: const [
-              NostrKinds.shortTextNote,
-              NostrKinds.comment,
-              NostrKinds.reaction,
-              NostrKinds.repost,
-              NostrKinds.genericRepost,
-              NostrKinds.zapReceipt,
-            ],
-            p: [myPk],
-            limit: 100,
-          ),
-        ])) {
-          final notif = parseNotificationFromEvent(
-            event: event,
-            currentUserPubKey: myPk,
-            interactionMapper: interactionMapper,
-          );
-          if (notif == null) continue;
-          if (mutedPubKeys.contains(notif.actorPubKey.toLowerCase())) continue;
-
-          byId[notif.id] = notif;
-          final sorted = byId.values.toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          yield List<AppNotificationEntity>.unmodifiable(sorted);
+      unawaited(() async {
+        final session = await ref.read(authControllerProvider.future);
+        if (controller.isClosed) return;
+        if (!session.isAuthenticated) {
+          controller.add(const <AppNotificationEntity>[]);
+          return;
         }
-      } catch (_) {
-        // Mantém as notificações já carregadas caso relays fiquem offline.
-      }
+        controller.add(const <AppNotificationEntity>[]);
+
+        final myPk = session.pubKeyHex!.toLowerCase();
+        try {
+          await dataSource.initRelays();
+          if (controller.isClosed) return;
+          sub = dataSource
+              .subscribeFilters([
+                NostrFilter(
+                  kinds: const [
+                    NostrKinds.shortTextNote,
+                    NostrKinds.comment,
+                    NostrKinds.reaction,
+                    NostrKinds.repost,
+                    NostrKinds.genericRepost,
+                    NostrKinds.zapReceipt,
+                  ],
+                  p: [myPk],
+                  limit: 100,
+                ),
+              ])
+              .listen(
+                (event) {
+                  final notif = parseNotificationFromEvent(
+                    event: event,
+                    currentUserPubKey: myPk,
+                    interactionMapper: interactionMapper,
+                  );
+                  if (notif == null) return;
+                  if (mutedPubKeys.contains(notif.actorPubKey.toLowerCase())) {
+                    return;
+                  }
+                  byId[notif.id] = notif;
+                  dirty = true;
+                  coalesceTimer ??= Timer(
+                    const Duration(milliseconds: 200),
+                    flush,
+                  );
+                },
+                onError: (_) {},
+                onDone: flush,
+              );
+        } catch (_) {
+          // Mantém as notificações já carregadas caso relays fiquem offline.
+        }
+      }());
+
+      return controller.stream;
     });
 
 final unreadNotificationsCountProvider = Provider.autoDispose<int>((ref) {

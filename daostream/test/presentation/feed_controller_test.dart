@@ -76,6 +76,7 @@ void main() {
           feedInitialTimeoutProvider.overrideWithValue(
             const Duration(milliseconds: 50),
           ),
+          feedCoalesceWindowProvider.overrideWithValue(Duration.zero),
         ],
       );
 

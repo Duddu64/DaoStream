@@ -352,7 +352,11 @@ class _PostCardState extends ConsumerState<PostCard> {
                               radius: 16,
                               backgroundColor: theme.colorScheme.surface,
                               foregroundImage: profile?.pictureUrl != null
-                                  ? NetworkImage(profile!.pictureUrl!)
+                                  ? ResizeImage.resizeIfNeeded(
+                                      128,
+                                      null,
+                                      NetworkImage(profile!.pictureUrl!),
+                                    )
                                   : null,
                               child: Text(
                                 authorLabel.isNotEmpty

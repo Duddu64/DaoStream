@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:dart_nostr/dart_nostr.dart';
 
@@ -49,11 +50,15 @@ abstract interface class INostrDataSource {
 /// - Telemetria ao vivo de saúde de relays, subscriptions e rejeições via [RelayTelemetry];
 /// - Publicação desacoplada da chave privada via [NostrSigner].
 class NostrDataSource implements INostrDataSource {
+  static const int _maxVerifiedCacheEntries = 4000;
+
   final Nostr _nostr;
   final NostrEventValidator _validator;
   final List<String> _defaultRelays;
   final RelayTelemetry? _telemetry;
   final AppLogger? _logger;
+  final LinkedHashMap<String, String> _verifiedSigById =
+      LinkedHashMap<String, String>();
 
   Future<void>? _initFuture;
 
@@ -166,20 +171,43 @@ class NostrDataSource implements INostrDataSource {
 
         rawSub = nostrSub!.stream.listen(
           (event) {
-            final result = _validator.validate(event);
-            if (!result.isValid) {
-              if (result.reason != null) {
-                _telemetry?.recordEventRejected(result.reason!);
-              }
-              _logger?.debug(
-                'NostrDataSource',
-                'Evento NOSTR descartado (${result.reason?.name}): ${event.id}',
-              );
+            final rawId = event.id;
+            final rawSig = event.sig;
+            final eventId = rawId?.toLowerCase();
+
+            // 1. Deduplicação ANTES de validar Schnorr (corta ~66% da CPU com 3 relays).
+            if (eventId != null && seenEventIds.contains(eventId)) {
+              _telemetry?.recordEventDuplicate();
               return;
             }
 
-            final eventId = event.id!.toLowerCase();
-            if (!seenEventIds.add(eventId)) {
+            // 2. Cache global LRU de eventos já verificados criptograficamente (id + sig).
+            final cachedSig = eventId != null ? _verifiedSigById[eventId] : null;
+            final alreadyVerified =
+                cachedSig != null &&
+                rawSig != null &&
+                cachedSig == rawSig.toLowerCase();
+
+            if (alreadyVerified) {
+              _telemetry?.recordSchnorrCacheHit();
+            } else {
+              final result = _validator.validate(event);
+              if (!result.isValid) {
+                if (result.reason != null) {
+                  _telemetry?.recordEventRejected(result.reason!);
+                }
+                _logger?.debug(
+                  'NostrDataSource',
+                  'Evento NOSTR descartado (${result.reason?.name}): ${event.id}',
+                );
+                return;
+              }
+              if (eventId != null && rawSig != null) {
+                _rememberVerified(eventId, rawSig.toLowerCase());
+              }
+            }
+
+            if (eventId == null || !seenEventIds.add(eventId)) {
               _telemetry?.recordEventDuplicate();
               return;
             }
@@ -219,6 +247,14 @@ class NostrDataSource implements INostrDataSource {
     );
 
     return controller.stream;
+  }
+
+  void _rememberVerified(String eventId, String sigLower) {
+    _verifiedSigById.remove(eventId);
+    _verifiedSigById[eventId] = sigLower;
+    if (_verifiedSigById.length > _maxVerifiedCacheEntries) {
+      _verifiedSigById.remove(_verifiedSigById.keys.first);
+    }
   }
 
   @override

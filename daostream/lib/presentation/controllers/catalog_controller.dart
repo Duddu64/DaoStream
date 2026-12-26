@@ -95,10 +95,17 @@ final catalogInitialTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 3),
 );
 
+/// Janela de *coalescing* de rajadas de obras no catálogo para manter 60 FPS.
+final catalogCoalesceWindowProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 150),
+);
+
 class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
   final Map<String, WorkEntity> _worksByKey = <String, WorkEntity>{};
   StreamSubscription<WorkEntity>? _sub;
   Timer? _timeout;
+  Timer? _emitCoalesceTimer;
+  bool _dirty = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
   bool _isSearchingRemote = false;
@@ -137,15 +144,33 @@ class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
       });
     }
 
+    final coalesceWindow = ref.read(catalogCoalesceWindowProvider);
+
+    void flushPendingEmit() {
+      _emitCoalesceTimer?.cancel();
+      _emitCoalesceTimer = null;
+      if (!_dirty) return;
+      _dirty = false;
+      state = AsyncData(_sortedSnapshot());
+    }
+
+    void scheduleCoalescedEmit() {
+      _dirty = true;
+      if (coalesceWindow <= Duration.zero) {
+        flushPendingEmit();
+        return;
+      }
+      _emitCoalesceTimer ??= Timer(coalesceWindow, flushPendingEmit);
+    }
+
     _sub = repo.listenToWorks().listen(
       (work) {
         _worksByKey[work.canonicalKey] = work;
-        final snapshot = _sortedSnapshot();
         if (!initialLoad.isCompleted) {
           _timeout?.cancel();
-          initialLoad.complete(snapshot);
+          initialLoad.complete(_sortedSnapshot());
         } else {
-          state = AsyncData(snapshot);
+          scheduleCoalescedEmit();
         }
       },
       onError: (Object error, StackTrace st) {
@@ -160,6 +185,8 @@ class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
         _timeout?.cancel();
         if (!initialLoad.isCompleted) {
           initialLoad.complete(_sortedSnapshot());
+        } else {
+          flushPendingEmit();
         }
       },
     );
@@ -276,6 +303,9 @@ class CatalogWorksNotifier extends AsyncNotifier<List<WorkEntity>> {
   void _cleanup() {
     _timeout?.cancel();
     _timeout = null;
+    _emitCoalesceTimer?.cancel();
+    _emitCoalesceTimer = null;
+    _dirty = false;
     _sub?.cancel();
     _sub = null;
   }

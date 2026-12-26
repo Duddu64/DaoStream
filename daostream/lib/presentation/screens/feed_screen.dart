@@ -642,7 +642,11 @@ class _StoriesHighlightsBar extends StatelessWidget {
                           radius: 24,
                           backgroundColor: cs.surfaceContainerHigh,
                           foregroundImage: work.coverUrl.isNotEmpty
-                              ? NetworkImage(work.coverUrl)
+                              ? ResizeImage.resizeIfNeeded(
+                                  160,
+                                  null,
+                                  NetworkImage(work.coverUrl),
+                                )
                               : null,
                           child: Icon(
                             Icons.auto_stories_outlined,

@@ -66,6 +66,9 @@ abstract interface class ILocalEventStore {
   /// Reprojeta obras (`35001`) e capítulos (`35002`) já persistidos localmente
   /// (ex.: após carregar chaves `AES-256-GCM` do Gateway para envelopes cifrados).
   int reindexCatalogEvents();
+
+  /// Versão assíncrona em lotes para não bloquear a UI thread ao destravar catálogos cifrados.
+  Future<int> reindexCatalogEventsChunked({int chunkSize = 20});
   void clear();
 }
 
@@ -644,6 +647,10 @@ class IndexedLocalEventStore implements ILocalEventStore {
     }
     return count;
   }
+
+  @override
+  Future<int> reindexCatalogEventsChunked({int chunkSize = 20}) async =>
+      reindexCatalogEvents();
 
   @override
   void clear() {

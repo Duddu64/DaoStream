@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +23,7 @@ class CatalogScreen extends ConsumerStatefulWidget {
 class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+  Timer? _searchDebounce;
   bool _loadingMore = false;
   bool _searchingRemote = false;
 
@@ -32,10 +35,24 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      ref.read(catalogFilterProvider.notifier).setQuery('');
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () {
+      if (!mounted) return;
+      ref.read(catalogFilterProvider.notifier).setQuery(value);
+    });
   }
 
   void _onScroll() {
@@ -149,6 +166,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                             tooltip: 'Limpar busca',
                             icon: const Icon(Icons.close),
                             onPressed: () {
+                              _searchDebounce?.cancel();
                               _searchController.clear();
                               ref
                                   .read(catalogFilterProvider.notifier)
@@ -159,8 +177,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                       )
                     : null,
               ),
-              onChanged: (value) =>
-                  ref.read(catalogFilterProvider.notifier).setQuery(value),
+              onChanged: _onSearchChanged,
             ),
           ),
           SizedBox(

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -53,6 +55,8 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
 
   bool _hydrated = false;
   bool _disposed = false;
+  static const int _maxKnownIdsCache = 6000;
+  final LinkedHashSet<String> _knownEventIds = LinkedHashSet<String>();
 
   SqliteFtsLocalEventStore._({
     required Database db,
@@ -130,6 +134,8 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
     if (_dbFilePath != null) {
       _db.execute('PRAGMA journal_mode = WAL;');
       _db.execute('PRAGMA synchronous = NORMAL;');
+      _db.execute('PRAGMA temp_store = MEMORY;');
+      _db.execute('PRAGMA cache_size = -8000;');
     }
     _db.execute('PRAGMA foreign_keys = ON;');
 
@@ -348,19 +354,25 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
       }
     }
 
-    // 2. Rejeitar evento já deletado pelo próprio autor (NIP-09).
+    // 2. Fast-path em memória: evita 2 queries SQLite em eventos duplicados já gravados.
+    if (_knownEventIds.contains(id)) return false;
+
+    // 3. Rejeitar evento já deletado pelo próprio autor (NIP-09).
     final deletedCheck = _db.select(
       'SELECT 1 FROM deleted_events WHERE author_pubkey = ? AND target_event_id = ? LIMIT 1',
       [pubkey, id],
     );
     if (deletedCheck.isNotEmpty) return false;
 
-    // 3. Deduplicação por `id`.
+    // 4. Deduplicação por `id` no disco.
     final existingSameId = _db.select(
       'SELECT 1 FROM events WHERE id = ? LIMIT 1',
       [id],
     );
-    if (existingSameId.isNotEmpty) return false;
+    if (existingSameId.isNotEmpty) {
+      _rememberKnownId(id);
+      return false;
+    }
 
     String? replaceableKey;
     String? coordKey;
@@ -437,6 +449,7 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
 
       _projectEventInTx(event, id);
       _db.execute('COMMIT');
+      _rememberKnownId(id);
       return true;
     } catch (_) {
       _db.execute('ROLLBACK');
@@ -1033,8 +1046,14 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
   @override
   int reindexCatalogEvents() {
     if (_disposed) return 0;
+    // Só reindexa eventos de catálogo que ainda não estão em works_index/chapters_index
+    // (ex.: eventos cifrados recebidos antes das chaves AES-256 chegarem do Gateway).
     final rows = _db.select(
-      'SELECT id, raw_json FROM events WHERE kind IN (?, ?)',
+      '''
+      SELECT e.id, e.raw_json FROM events e
+      WHERE (e.kind = ? AND NOT EXISTS (SELECT 1 FROM works_index w WHERE w.event_id = e.id))
+         OR (e.kind = ? AND NOT EXISTS (SELECT 1 FROM chapters_index c WHERE c.event_id = e.id))
+      ''',
       [NostrKinds.daoStreamWork, NostrKinds.daoStreamChapter],
     );
     if (rows.isEmpty) return 0;
@@ -1056,9 +1075,57 @@ class SqliteFtsLocalEventStore implements IManagedLocalEventStore {
     return reindexed;
   }
 
+  /// Versão assíncrona em lotes (mantém 60 FPS na UI thread ao destravar catálogos cifrados grandes).
+  @override
+  Future<int> reindexCatalogEventsChunked({int chunkSize = 20}) async {
+    if (_disposed) return 0;
+    final rows = _db.select(
+      '''
+      SELECT e.id, e.raw_json FROM events e
+      WHERE (e.kind = ? AND NOT EXISTS (SELECT 1 FROM works_index w WHERE w.event_id = e.id))
+         OR (e.kind = ? AND NOT EXISTS (SELECT 1 FROM chapters_index c WHERE c.event_id = e.id))
+      ''',
+      [NostrKinds.daoStreamWork, NostrKinds.daoStreamChapter],
+    );
+    if (rows.isEmpty) return 0;
+    var reindexed = 0;
+    for (var start = 0; start < rows.length; start += chunkSize) {
+      if (_disposed) break;
+      final end = (start + chunkSize).clamp(0, rows.length);
+      _db.execute('BEGIN IMMEDIATE');
+      try {
+        for (var i = start; i < end; i++) {
+          final row = rows[i];
+          final id = row['id'] as String;
+          final event = _decodeEventJson(row['raw_json'] as String);
+          if (event == null) continue;
+          _projectEventInTx(event, id);
+          reindexed++;
+        }
+        _db.execute('COMMIT');
+      } catch (_) {
+        _db.execute('ROLLBACK');
+        rethrow;
+      }
+      if (end < rows.length) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+    return reindexed;
+  }
+
+  void _rememberKnownId(String id) {
+    _knownEventIds.remove(id);
+    _knownEventIds.add(id);
+    if (_knownEventIds.length > _maxKnownIdsCache) {
+      _knownEventIds.remove(_knownEventIds.first);
+    }
+  }
+
   @override
   void clear() {
     if (_disposed) return;
+    _knownEventIds.clear();
     _db.execute('BEGIN IMMEDIATE');
     try {
       _db.execute('DELETE FROM events');

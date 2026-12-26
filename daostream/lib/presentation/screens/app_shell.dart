@@ -36,6 +36,8 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   // Índice da tela no IndexedStack: 0=Feed, 1=Explorar, 2=Biblioteca, 3=Perfil
   int _screenIndex = 0;
+  // Montagem preguiçosa: só instancia abas secundárias na 1ª visita (alivia o boot).
+  final Set<int> _mountedScreens = <int>{0};
 
   @override
   void initState() {
@@ -66,8 +68,17 @@ class _AppShellState extends ConsumerState<AppShell> {
       return;
     }
     final mappedScreen = navIndex < 2 ? navIndex : navIndex - 1;
-    setState(() => _screenIndex = mappedScreen);
+    setState(() {
+      _mountedScreens.add(mappedScreen);
+      _screenIndex = mappedScreen;
+    });
   }
+
+  List<Widget> _buildLazyScreens() => List<Widget>.generate(
+    _screens.length,
+    (i) => _mountedScreens.contains(i) ? _screens[i] : const SizedBox.shrink(),
+    growable: false,
+  );
 
   Future<void> _openCreateMenu() async {
     final theme = Theme.of(context);
@@ -262,7 +273,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   Expanded(
                     child: IndexedStack(
                       index: _screenIndex,
-                      children: _screens,
+                      children: _buildLazyScreens(),
                     ),
                   ),
                 ],
@@ -280,7 +291,10 @@ class _AppShellState extends ConsumerState<AppShell> {
           const OfflineStatusBanner(),
           const _LegalConsentBanner(),
           Expanded(
-            child: IndexedStack(index: _screenIndex, children: _screens),
+            child: IndexedStack(
+              index: _screenIndex,
+              children: _buildLazyScreens(),
+            ),
           ),
         ],
       ),

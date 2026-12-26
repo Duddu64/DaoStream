@@ -173,6 +173,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                     ? Image.network(
                         profile.bannerUrl!,
                         fit: BoxFit.cover,
+                        cacheWidth: 1080,
                         errorBuilder: (_, _, _) => _BannerPlaceholder(theme),
                       )
                     : _BannerPlaceholder(theme),
@@ -191,7 +192,11 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                           radius: 32,
                           backgroundColor: theme.colorScheme.primaryContainer,
                           foregroundImage: profile?.pictureUrl != null
-                              ? NetworkImage(profile!.pictureUrl!)
+                              ? ResizeImage.resizeIfNeeded(
+                                  256,
+                                  null,
+                                  NetworkImage(profile!.pictureUrl!),
+                                )
                               : null,
                           child: Text(
                             displayName.isNotEmpty

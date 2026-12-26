@@ -43,6 +43,7 @@ class RelayTelemetrySnapshot {
   final int activeSubscriptions;
   final int totalEventsAccepted;
   final int totalEventsDuplicate;
+  final int schnorrCacheHits;
   final Map<EventRejectionReason, int> rejectedByReason;
 
   const RelayTelemetrySnapshot({
@@ -50,6 +51,7 @@ class RelayTelemetrySnapshot {
     this.activeSubscriptions = 0,
     this.totalEventsAccepted = 0,
     this.totalEventsDuplicate = 0,
+    this.schnorrCacheHits = 0,
     this.rejectedByReason = const {},
   });
 
@@ -68,6 +70,8 @@ class RelayTelemetry {
   int _activeSubscriptions = 0;
   int _totalAccepted = 0;
   int _totalDuplicate = 0;
+  int _schnorrCacheHits = 0;
+  Timer? _coalesceTimer;
 
   final StreamController<RelayTelemetrySnapshot> _controller =
       StreamController<RelayTelemetrySnapshot>.broadcast();
@@ -77,6 +81,7 @@ class RelayTelemetry {
     activeSubscriptions: _activeSubscriptions,
     totalEventsAccepted: _totalAccepted,
     totalEventsDuplicate: _totalDuplicate,
+    schnorrCacheHits: _schnorrCacheHits,
     rejectedByReason: Map.unmodifiable(_rejectedByReason),
   );
 
@@ -131,17 +136,30 @@ class RelayTelemetry {
 
   void recordEventAccepted() {
     _totalAccepted++;
-    _emit();
+    _emitCoalesced();
   }
 
   void recordEventDuplicate() {
     _totalDuplicate++;
-    _emit();
+    _emitCoalesced();
+  }
+
+  void recordSchnorrCacheHit() {
+    _schnorrCacheHits++;
+    _emitCoalesced();
   }
 
   void recordEventRejected(EventRejectionReason reason) {
     _rejectedByReason[reason] = (_rejectedByReason[reason] ?? 0) + 1;
-    _emit();
+    _emitCoalesced();
+  }
+
+  void _emitCoalesced() {
+    if (_controller.isClosed || _coalesceTimer != null) return;
+    _coalesceTimer = Timer(const Duration(milliseconds: 180), () {
+      _coalesceTimer = null;
+      _emit();
+    });
   }
 
   void _emit() {
@@ -151,6 +169,8 @@ class RelayTelemetry {
   }
 
   void dispose() {
+    _coalesceTimer?.cancel();
+    _coalesceTimer = null;
     _controller.close();
   }
 }

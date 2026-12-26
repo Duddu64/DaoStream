@@ -198,8 +198,11 @@ class MonetizationController extends Notifier<MonetizationState> {
       }
 
       if (result.loadedKeysCount > 0) {
-        ref.read(localEventStoreProvider).reindexCatalogEvents();
-        ref.invalidate(catalogWorksProvider);
+        final store = ref.read(localEventStoreProvider);
+        final reindexed = await store.reindexCatalogEventsChunked();
+        if (reindexed > 0) {
+          ref.invalidate(catalogWorksProvider);
+        }
       }
     } catch (e) {
       ref.read(appLoggerProvider).warning(

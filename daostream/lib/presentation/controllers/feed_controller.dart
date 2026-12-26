@@ -68,12 +68,19 @@ final feedInitialTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 4),
 );
 
+/// Janela de agrupamento (*coalescing*) de eventos em rajada no Feed para evitar rebuild storms.
+final feedCoalesceWindowProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 150),
+);
+
 class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
   static const int maxBufferedPosts = 300;
 
   final Map<String, PostEntity> _postsById = <String, PostEntity>{};
   StreamSubscription<PostEntity>? _subscription;
   Timer? _initialTimeoutTimer;
+  Timer? _emitCoalesceTimer;
+  bool _dirty = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
 
@@ -148,6 +155,24 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     }
 
     final initialLoad = Completer<List<PostEntity>>();
+    final coalesceWindow = ref.read(feedCoalesceWindowProvider);
+
+    void flushPendingEmit() {
+      _emitCoalesceTimer?.cancel();
+      _emitCoalesceTimer = null;
+      if (!_dirty) return;
+      _dirty = false;
+      state = AsyncData(_sortedSnapshot());
+    }
+
+    void scheduleCoalescedEmit() {
+      _dirty = true;
+      if (coalesceWindow <= Duration.zero) {
+        flushPendingEmit();
+        return;
+      }
+      _emitCoalesceTimer ??= Timer(coalesceWindow, flushPendingEmit);
+    }
 
     void completeIfPending(List<PostEntity> items) {
       if (!initialLoad.isCompleted) {
@@ -178,12 +203,11 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
         _postsById[post.id] = post;
         if (!isNew) return;
 
-        final snapshot = _sortedSnapshot();
         if (!initialLoad.isCompleted) {
           _initialTimeoutTimer?.cancel();
-          initialLoad.complete(snapshot);
+          initialLoad.complete(_sortedSnapshot());
         } else {
-          state = AsyncData(snapshot);
+          scheduleCoalescedEmit();
         }
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -196,7 +220,11 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
       },
       onDone: () {
         _initialTimeoutTimer?.cancel();
-        completeIfPending(_sortedSnapshot());
+        if (!initialLoad.isCompleted) {
+          completeIfPending(_sortedSnapshot());
+        } else {
+          flushPendingEmit();
+        }
       },
     );
 
@@ -311,6 +339,9 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
   void _cleanup() {
     _initialTimeoutTimer?.cancel();
     _initialTimeoutTimer = null;
+    _emitCoalesceTimer?.cancel();
+    _emitCoalesceTimer = null;
+    _dirty = false;
     _subscription?.cancel();
     _subscription = null;
   }

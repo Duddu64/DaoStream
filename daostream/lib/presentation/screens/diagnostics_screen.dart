@@ -116,6 +116,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         'Subscriptions: ${telemetry.activeSubscriptions} | '
         'Accepted: ${telemetry.totalEventsAccepted} | '
         'Duplicate: ${telemetry.totalEventsDuplicate} | '
+        'SchnorrCacheHits: ${telemetry.schnorrCacheHits} | '
         'Rejected: ${telemetry.totalEventsRejected}',
       );
 
@@ -486,6 +487,12 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                           Chip(
                             label: Text(
                               'Duplicados: ${telemetry.totalEventsDuplicate}',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Chip(
+                            label: Text(
+                              'Cache Schnorr: ${telemetry.schnorrCacheHits}',
                             ),
                             visualDensity: VisualDensity.compact,
                           ),

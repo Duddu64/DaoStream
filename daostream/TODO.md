@@ -151,3 +151,9 @@
 
 ### Etapa 3 — Offline UX & Compartilhamento Nativo Android (`v0.5.0`)
 - [x] Faixa de status offline (`OfflineStatusBanner` + `ConnectivityManager` nativo) com atalho em 1 toque para Downloads Offline, compartilhamento nativo do Android (`Intent.ACTION_SEND`) em Posts, Clipes e Obras, e preparo da release `v0.5.0+6`
+
+### Otimização de Performance & Concorrência (`P1–P4`)
+- [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
+- [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada
+- [x] **P3:** `reindexCatalogEventsChunked` incremental (`NOT EXISTS` + lotes assíncronos de 20 itens), fast-path em memória no `SqliteFtsLocalEventStore`, PRAGMAs `cache_size=-8000` / `temp_store=MEMORY` e `ResizeImage` nos avatares e Stories
+- [x] **P4:** Métrica `Cache Schnorr` no `DiagnosticsScreen` e suíte `performance_and_batching_test.dart`

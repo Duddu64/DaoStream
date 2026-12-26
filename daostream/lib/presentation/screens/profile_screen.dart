@@ -593,7 +593,7 @@ class _GradientAvatarRing extends StatelessWidget {
           backgroundColor: theme.colorScheme.primaryContainer,
           foregroundImage:
               imageUrl != null && imageUrl!.isNotEmpty
-              ? NetworkImage(imageUrl!)
+              ? ResizeImage.resizeIfNeeded(256, null, NetworkImage(imageUrl!))
               : null,
           child: Text(
             fallbackLetter,

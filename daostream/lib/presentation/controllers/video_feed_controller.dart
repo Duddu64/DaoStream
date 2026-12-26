@@ -30,6 +30,8 @@ class VideoFeedNotifier extends AsyncNotifier<List<VideoPostEntity>> {
   final Map<String, VideoPostEntity> _videosById = <String, VideoPostEntity>{};
   StreamSubscription<VideoPostEntity>? _sub;
   Timer? _timeout;
+  Timer? _emitCoalesceTimer;
+  bool _dirty = false;
 
   @override
   Future<List<VideoPostEntity>> build() {
@@ -63,6 +65,14 @@ class VideoFeedNotifier extends AsyncNotifier<List<VideoPostEntity>> {
       if (!completer.isCompleted) completer.complete(_sortedSnapshot());
     });
 
+    void flushPendingEmit() {
+      _emitCoalesceTimer?.cancel();
+      _emitCoalesceTimer = null;
+      if (!_dirty) return;
+      _dirty = false;
+      state = AsyncData(_sortedSnapshot());
+    }
+
     _sub = repo
         .listenToVideos(activeMuteList: activeMuteList)
         .listen(
@@ -77,12 +87,15 @@ class VideoFeedNotifier extends AsyncNotifier<List<VideoPostEntity>> {
               return;
             }
             _videosById[video.id] = video;
-            final snap = _sortedSnapshot();
             if (!completer.isCompleted) {
               _timeout?.cancel();
-              completer.complete(snap);
+              completer.complete(_sortedSnapshot());
             } else {
-              state = AsyncData(snap);
+              _dirty = true;
+              _emitCoalesceTimer ??= Timer(
+                const Duration(milliseconds: 150),
+                flushPendingEmit,
+              );
             }
           },
           onError: (Object error, StackTrace st) {
@@ -95,7 +108,11 @@ class VideoFeedNotifier extends AsyncNotifier<List<VideoPostEntity>> {
           },
           onDone: () {
             _timeout?.cancel();
-            if (!completer.isCompleted) completer.complete(_sortedSnapshot());
+            if (!completer.isCompleted) {
+              completer.complete(_sortedSnapshot());
+            } else {
+              flushPendingEmit();
+            }
           },
         );
 
@@ -121,6 +138,9 @@ class VideoFeedNotifier extends AsyncNotifier<List<VideoPostEntity>> {
   void _cleanup() {
     _timeout?.cancel();
     _timeout = null;
+    _emitCoalesceTimer?.cancel();
+    _emitCoalesceTimer = null;
+    _dirty = false;
     _sub?.cancel();
     _sub = null;
   }
