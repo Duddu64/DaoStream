@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:daostream/core/nostr/nostr_kinds.dart';
 import 'package:daostream/core/nostr/nostr_parsers.dart';
@@ -16,6 +17,7 @@ import 'package:daostream/l10n/l10n.dart';
 import 'package:daostream/presentation/controllers/feed_controller.dart';
 import 'package:daostream/presentation/screens/app_shell.dart';
 import 'package:daostream/presentation/screens/user_profile_screen.dart';
+import 'package:daostream/presentation/theme/reader_settings.dart';
 import 'package:daostream/presentation/widgets/qr_code_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +63,22 @@ class _SpyDeviceService implements IDeviceHardwareService {
 
   @override
   Future<void> setImmersiveFullscreen(bool immersive) async {}
+
+  @override
+  Future<double> getScreenBrightness() async => 0.5;
+
+  @override
+  Future<void> setScreenBrightness(double? brightness) async {}
+
+  @override
+  Future<void> setPreferredOrientation(ReaderOrientationMode mode) async {}
+
+  @override
+  Future<bool> saveImageToGallery({
+    required Uint8List bytes,
+    required String fileName,
+    String mimeType = 'image/jpeg',
+  }) async => true;
 
   @override
   Future<bool> shareText({required String text, String? subject}) async {

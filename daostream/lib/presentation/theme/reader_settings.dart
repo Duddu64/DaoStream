@@ -162,6 +162,23 @@ class ReaderColorSettings {
       Object.hash(brightness, contrast, grayscale, invertColors, sepia);
 }
 
+/// Trava de orientação da tela exclusiva do Leitor Mobile Pro.
+enum ReaderOrientationMode {
+  auto('Automático'),
+  portrait('Retrato'),
+  landscape('Paisagem');
+
+  final String label;
+  const ReaderOrientationMode(this.label);
+
+  static ReaderOrientationMode fromName(String? raw) {
+    for (final value in ReaderOrientationMode.values) {
+      if (value.name == raw) return value;
+    }
+    return ReaderOrientationMode.auto;
+  }
+}
+
 class ReaderExtraPreferences {
   /// Margem lateral proporcional no modo Webtoon (0.0 a 0.24 = até 24% cada lado).
   final double webtoonSidePadding;
@@ -184,6 +201,15 @@ class ReaderExtraPreferences {
   /// Permite virar páginas/rolar usando os botões físicos de Volume (+/-) no Android.
   final bool volumeKeysNavigation;
 
+  /// Trava opcional de orientação no leitor (Automático / Retrato / Paisagem).
+  final ReaderOrientationMode orientationMode;
+
+  /// Habilita gesto vertical na borda esquerda para ajustar o brilho da janela.
+  final bool brightnessEdgeGesture;
+
+  /// Habilita transição contínua ao puxar no fim do capítulo para o próximo.
+  final bool pullToNextChapter;
+
   /// Filtros de cor e conforto visual.
   final ReaderColorSettings colorSettings;
 
@@ -195,6 +221,9 @@ class ReaderExtraPreferences {
     this.immersiveFullscreen = true,
     this.keepScreenOn = true,
     this.volumeKeysNavigation = true,
+    this.orientationMode = ReaderOrientationMode.auto,
+    this.brightnessEdgeGesture = true,
+    this.pullToNextChapter = true,
     this.colorSettings = const ReaderColorSettings(),
   });
 
@@ -206,6 +235,9 @@ class ReaderExtraPreferences {
     bool? immersiveFullscreen,
     bool? keepScreenOn,
     bool? volumeKeysNavigation,
+    ReaderOrientationMode? orientationMode,
+    bool? brightnessEdgeGesture,
+    bool? pullToNextChapter,
     ReaderColorSettings? colorSettings,
   }) {
     return ReaderExtraPreferences(
@@ -220,6 +252,10 @@ class ReaderExtraPreferences {
       immersiveFullscreen: immersiveFullscreen ?? this.immersiveFullscreen,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       volumeKeysNavigation: volumeKeysNavigation ?? this.volumeKeysNavigation,
+      orientationMode: orientationMode ?? this.orientationMode,
+      brightnessEdgeGesture:
+          brightnessEdgeGesture ?? this.brightnessEdgeGesture,
+      pullToNextChapter: pullToNextChapter ?? this.pullToNextChapter,
       colorSettings: colorSettings ?? this.colorSettings,
     );
   }
@@ -232,6 +268,9 @@ class ReaderExtraPreferences {
     'immersiveFullscreen': immersiveFullscreen,
     'keepScreenOn': keepScreenOn,
     'volumeKeysNavigation': volumeKeysNavigation,
+    'orientationMode': orientationMode.name,
+    'brightnessEdgeGesture': brightnessEdgeGesture,
+    'pullToNextChapter': pullToNextChapter,
     'colorSettings': colorSettings.toJson(),
   };
 
@@ -247,6 +286,11 @@ class ReaderExtraPreferences {
       immersiveFullscreen: json['immersiveFullscreen'] != false,
       keepScreenOn: json['keepScreenOn'] != false,
       volumeKeysNavigation: json['volumeKeysNavigation'] != false,
+      orientationMode: ReaderOrientationMode.fromName(
+        json['orientationMode'] as String?,
+      ),
+      brightnessEdgeGesture: json['brightnessEdgeGesture'] != false,
+      pullToNextChapter: json['pullToNextChapter'] != false,
       colorSettings: rawColor is Map<String, dynamic>
           ? ReaderColorSettings.fromJson(rawColor)
           : const ReaderColorSettings(),
@@ -264,6 +308,9 @@ class ReaderExtraPreferences {
           immersiveFullscreen == other.immersiveFullscreen &&
           keepScreenOn == other.keepScreenOn &&
           volumeKeysNavigation == other.volumeKeysNavigation &&
+          orientationMode == other.orientationMode &&
+          brightnessEdgeGesture == other.brightnessEdgeGesture &&
+          pullToNextChapter == other.pullToNextChapter &&
           colorSettings == other.colorSettings;
 
   @override
@@ -275,6 +322,9 @@ class ReaderExtraPreferences {
     immersiveFullscreen,
     keepScreenOn,
     volumeKeysNavigation,
+    orientationMode,
+    brightnessEdgeGesture,
+    pullToNextChapter,
     colorSettings,
   );
 }

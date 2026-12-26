@@ -19,6 +19,7 @@ import '../theme/reader_settings.dart';
 import '../utils/chapter_grouping.dart';
 import '../widgets/reader/reader_bars.dart';
 import '../widgets/reader/reader_comments_sheet.dart';
+import '../widgets/reader/reader_page_actions_sheet.dart';
 import '../widgets/reader/reader_page_image.dart';
 import '../widgets/reader/reader_sheets.dart';
 
@@ -104,6 +105,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   StreamSubscription<VolumeKeyDirection>? _volumeKeySub;
   final Set<int> _precachedPageIndices = <int>{};
 
+  // Leitor Mobile Pro: brilho por gesto na borda esquerda + puxar p/ próximo cap.
+  double _screenBrightness = 0.5;
+  bool _brightnessLoaded = false;
+  bool _showBrightnessHud = false;
+  Timer? _brightnessHudTimer;
+  double _pullNextProgress = 0.0;
+  bool _pullNextArmed = false;
+  bool _didTriggerPullNext = false;
+
   int get _totalPages => _resolvedPages.length;
   int get _pageViewItemCount =>
       _mode.isDoublePage ? (_totalPages + 1) ~/ 2 : _totalPages;
@@ -174,9 +184,64 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     unawaited(
       _deviceHardware.setVolumeKeysNavigation(_extra.volumeKeysNavigation),
     );
+    unawaited(_deviceHardware.setPreferredOrientation(_extra.orientationMode));
     unawaited(
       _deviceHardware.setImmersiveFullscreen(
         !_showChrome && _extra.immersiveFullscreen,
+      ),
+    );
+  }
+
+  Future<void> _onBrightnessDragStart(DragStartDetails details) async {
+    _stopAutoScroll();
+    _brightnessHudTimer?.cancel();
+    if (!_brightnessLoaded) {
+      final current = await _deviceHardware.getScreenBrightness();
+      if (!mounted) return;
+      _screenBrightness = current;
+      _brightnessLoaded = true;
+    }
+    if (mounted) {
+      setState(() => _showBrightnessHud = true);
+    }
+  }
+
+  void _onBrightnessDragUpdate(DragUpdateDetails details) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    final scale = (screenH > 0 ? screenH * 0.55 : 360.0);
+    final delta = -details.delta.dy / scale;
+    final next = (_screenBrightness + delta).clamp(0.02, 1.0);
+    if ((next - _screenBrightness).abs() >= 0.004 || !_showBrightnessHud) {
+      setState(() {
+        _screenBrightness = next;
+        _showBrightnessHud = true;
+      });
+      unawaited(_deviceHardware.setScreenBrightness(next));
+    }
+  }
+
+  void _onBrightnessDragEnd(DragEndDetails details) {
+    _brightnessHudTimer?.cancel();
+    _brightnessHudTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) {
+        setState(() => _showBrightnessHud = false);
+      }
+    });
+  }
+
+  void _openPageActions(int pageIndex) {
+    if (pageIndex < 0 || pageIndex >= _resolvedPages.length) return;
+    _stopAutoScroll();
+    unawaited(HapticFeedback.selectionClick());
+    unawaited(
+      showReaderPageActionsSheet(
+        context: context,
+        ref: ref,
+        work: widget.work,
+        chapter: widget.chapter,
+        pageAsset: _resolvedPages[pageIndex],
+        pageNumber: pageIndex + 1,
+        onOpenComments: _openChapterCommentsSheet,
       ),
     );
   }
@@ -359,6 +424,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final currentViewIdx = _mode.isDoublePage ? _currentPage ~/ 2 : _currentPage;
     final nextViewIdx = goNext ? currentViewIdx + 1 : currentViewIdx - 1;
+    if (goNext &&
+        currentViewIdx >= _pageViewItemCount &&
+        _extra.pullToNextChapter) {
+      final nextChapter = _adjacentChapter(1);
+      if (nextChapter != null) {
+        _openChapter(nextChapter, fromChapterEnd: true);
+        return;
+      }
+    }
     if (nextViewIdx >= 0 && nextViewIdx <= _pageViewItemCount) {
       _resetZoom();
       if (_pageController.hasClients) {
@@ -430,10 +504,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void dispose() {
     _stopAutoScroll();
+    _brightnessHudTimer?.cancel();
     _volumeKeySub?.cancel();
     unawaited(_deviceHardware.setVolumeKeysNavigation(false));
     unawaited(_deviceHardware.setKeepScreenOn(false));
     unawaited(_deviceHardware.setImmersiveFullscreen(false));
+    unawaited(_deviceHardware.setScreenBrightness(null));
+    unawaited(
+      _deviceHardware.setPreferredOrientation(ReaderOrientationMode.auto),
+    );
     _scrollController.removeListener(_onVerticalScroll);
     _scrollController.dispose();
     _pageController.dispose();
@@ -755,11 +834,133 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           fit: StackFit.expand,
           children: [
             Positioned.fill(child: readerContent),
+            if (_extra.brightnessEdgeGesture && _totalPages > 0 && !_isZoomed)
+              Positioned(
+                left: 0,
+                top: 84,
+                bottom: 84,
+                width: 34,
+                child: GestureDetector(
+                  key: const ValueKey<String>('reader_brightness_edge'),
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragStart: _onBrightnessDragStart,
+                  onVerticalDragUpdate: _onBrightnessDragUpdate,
+                  onVerticalDragEnd: _onBrightnessDragEnd,
+                ),
+              ),
             if (_nightDimOpacity > 0)
               Positioned.fill(
                 child: IgnorePointer(
                   child: ColoredBox(
                     color: Colors.black.withValues(alpha: _nightDimOpacity),
+                  ),
+                ),
+              ),
+            if (_showBrightnessHud)
+              Positioned(
+                left: 22,
+                top: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.wb_sunny_rounded,
+                            color: Colors.amberAccent,
+                            size: 18,
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: 6,
+                            height: 110,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: RotatedBox(
+                                quarterTurns: 3,
+                                child: LinearProgressIndicator(
+                                  value: _screenBrightness,
+                                  backgroundColor: Colors.white24,
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                        Colors.amberAccent,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${(_screenBrightness * 100).round()}%',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_pullNextProgress > 0.05 && nextChapter != null)
+              Positioned(
+                left: 24,
+                right: 24,
+                bottom: _showChrome ? 92 : 28,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _pullNextArmed
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.black.withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              value: _pullNextProgress.clamp(0.0, 1.0),
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            _pullNextArmed
+                                ? 'Solte para ir ao Cap. ${nextChapter.chapterNumberRaw}'
+                                : 'Puxe para o próximo capítulo...',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -854,9 +1055,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       panEnabled: _isZoomed,
       minScale: 1.0,
       maxScale: 3.0,
-      child: NotificationListener<UserScrollNotification>(
-        onNotification: (_) {
-          if (_isAutoScrolling) _stopAutoScroll();
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is UserScrollNotification && _isAutoScrolling) {
+            _stopAutoScroll();
+          }
+          if (nextChapter != null &&
+              _extra.pullToNextChapter &&
+              !_didTriggerPullNext) {
+            if (notification is OverscrollNotification &&
+                notification.overscroll > 0) {
+              final nextProgress =
+                  (_pullNextProgress + notification.overscroll / 95.0).clamp(
+                    0.0,
+                    1.2,
+                  );
+              final nowArmed = nextProgress >= 1.0;
+              if (nowArmed && !_pullNextArmed) {
+                unawaited(HapticFeedback.mediumImpact());
+              }
+              setState(() {
+                _pullNextProgress = nextProgress;
+                _pullNextArmed = nowArmed;
+              });
+            } else if (notification is ScrollEndNotification &&
+                _pullNextProgress > 0) {
+              final shouldOpen = _pullNextArmed;
+              setState(() {
+                _pullNextProgress = 0.0;
+                _pullNextArmed = false;
+              });
+              if (shouldOpen) {
+                _didTriggerPullNext = true;
+                _openChapter(nextChapter, fromChapterEnd: true);
+              }
+            }
+          }
           return false;
         },
         child: GestureDetector(
@@ -884,9 +1118,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       : null,
                 );
               }
-              return ReaderPageImage(
-                asset: _resolvedPages[index],
-                pageNumber: index + 1,
+              return GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onLongPress: () => _openPageActions(index),
+                child: ReaderPageImage(
+                  asset: _resolvedPages[index],
+                  pageNumber: index + 1,
+                ),
               );
             },
           ),
@@ -932,6 +1170,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             onDoubleTapDown: (details) =>
                 _lastDoubleTapLocalPosition = details.localPosition,
             onDoubleTap: _handleDoubleTap,
+            onLongPress: () => _openPageActions(index),
             child: SizedBox.expand(
               child: Center(
                 child: ReaderPageImage(
@@ -980,21 +1219,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final hasSecond = secondIndex < _totalPages;
 
         final firstWidget = Expanded(
-          child: Center(
-            child: ReaderPageImage(
-              asset: _resolvedPages[firstIndex],
-              pageNumber: firstIndex + 1,
-              fit: BoxFit.contain,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: () => _openPageActions(firstIndex),
+            child: Center(
+              child: ReaderPageImage(
+                asset: _resolvedPages[firstIndex],
+                pageNumber: firstIndex + 1,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
         );
         final secondWidget = hasSecond
             ? Expanded(
-                child: Center(
-                  child: ReaderPageImage(
-                    asset: _resolvedPages[secondIndex],
-                    pageNumber: secondIndex + 1,
-                    fit: BoxFit.contain,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onLongPress: () => _openPageActions(secondIndex),
+                  child: Center(
+                    child: ReaderPageImage(
+                      asset: _resolvedPages[secondIndex],
+                      pageNumber: secondIndex + 1,
+                      fit: BoxFit.contain,
+                    ),
                   ),
                 ),
               )

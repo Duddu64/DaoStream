@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../presentation/theme/reader_settings.dart';
+
 enum VolumeKeyDirection { up, down }
 
 /// Contrato de integração com recursos físicos do celular no Leitor e nos Clipes:
@@ -18,6 +20,23 @@ abstract interface class IDeviceHardwareService {
   Future<void> setVolumeKeysNavigation(bool enabled);
 
   Future<void> setImmersiveFullscreen(bool immersive);
+
+  /// Lê o brilho atual da tela (0.02 a 1.0) no Android.
+  Future<double> getScreenBrightness();
+
+  /// Define o brilho da janela no Android (`null` restaura o brilho do sistema).
+  Future<void> setScreenBrightness(double? brightness);
+
+  /// Trava ou libera a orientação da tela (`auto` libera todas).
+  Future<void> setPreferredOrientation(ReaderOrientationMode mode);
+
+  /// Salva uma imagem (ex.: página de capítulo) na galeria (`Pictures/DaoStream`)
+  /// no Android via MediaStore. Retorna `true` se gravada com sucesso.
+  Future<bool> saveImageToGallery({
+    required Uint8List bytes,
+    required String fileName,
+    String mimeType = 'image/jpeg',
+  });
 
   /// Abre o menu de compartilhamento nativo do Android (`Intent.ACTION_SEND`).
   /// Retorna `true` se o chooser nativo foi aberto, ou `false` caso tenha usado
@@ -101,6 +120,75 @@ class DeviceHardwareService implements IDeviceHardwareService {
       );
     } catch (_) {
       // Ignorado com segurança em ambientes de teste headless.
+    }
+  }
+
+  @override
+  Future<double> getScreenBrightness() async {
+    if (!_isAndroid) return 0.5;
+    try {
+      final value = await _channel.invokeMethod<double>('getScreenBrightness');
+      return (value ?? 0.5).clamp(0.02, 1.0);
+    } catch (_) {
+      return 0.5;
+    }
+  }
+
+  @override
+  Future<void> setScreenBrightness(double? brightness) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>(
+        'setScreenBrightness',
+        <String, dynamic>{
+          'value': brightness?.clamp(0.02, 1.0),
+        },
+      );
+    } catch (_) {
+      // Ignorado com segurança em testes / plataformas sem canal nativo.
+    }
+  }
+
+  @override
+  Future<void> setPreferredOrientation(ReaderOrientationMode mode) async {
+    if (!_isMobile) return;
+    try {
+      final orientations = switch (mode) {
+        ReaderOrientationMode.auto => const <DeviceOrientation>[],
+        ReaderOrientationMode.portrait => const <DeviceOrientation>[
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ],
+        ReaderOrientationMode.landscape => const <DeviceOrientation>[
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+      };
+      await SystemChrome.setPreferredOrientations(orientations);
+    } catch (_) {
+      // Ignorado com segurança em ambientes headless.
+    }
+  }
+
+  @override
+  Future<bool> saveImageToGallery({
+    required Uint8List bytes,
+    required String fileName,
+    String mimeType = 'image/jpeg',
+  }) async {
+    if (!_isAndroid || bytes.isEmpty) return false;
+    try {
+      final saved = await _channel.invokeMethod<bool>(
+        'saveImageToGallery',
+        <String, dynamic>{
+          'bytes': bytes,
+          'fileName': fileName,
+          'mimeType': mimeType,
+        },
+      );
+      return saved == true;
+    } catch (_) {
+      return false;
     }
   }
 

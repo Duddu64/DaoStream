@@ -179,3 +179,14 @@ ImageProvider? buildOfflinePageImageProvider(
   final file = File(localPath);
   return ResizeImage.resizeIfNeeded(cacheWidth, null, FileImage(file));
 }
+
+Future<Uint8List?> readOfflinePageBytes(String localPath) async {
+  if (localPath.trim().isEmpty) return null;
+  try {
+    final file = File(localPath);
+    if (!await file.exists()) return null;
+    return await file.readAsBytes();
+  } catch (_) {
+    return null;
+  }
+}

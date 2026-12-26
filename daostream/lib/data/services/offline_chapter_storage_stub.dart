@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 
 import 'offline_chapter_models.dart';
@@ -42,3 +44,5 @@ ImageProvider? buildOfflinePageImageProvider(
   String localPath, {
   int? cacheWidth,
 }) => null;
+
+Future<Uint8List?> readOfflinePageBytes(String localPath) async => null;

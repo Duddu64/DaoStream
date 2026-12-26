@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:daostream/core/nostr/nostr_kinds.dart';
 import 'package:daostream/core/nostr/nostr_parsers.dart';
@@ -48,6 +49,22 @@ class _FakeDeviceHardwareService implements IDeviceHardwareService {
   Future<void> setImmersiveFullscreen(bool immersive) async {
     immersiveCalls.add(immersive);
   }
+
+  @override
+  Future<double> getScreenBrightness() async => 0.5;
+
+  @override
+  Future<void> setScreenBrightness(double? brightness) async {}
+
+  @override
+  Future<void> setPreferredOrientation(ReaderOrientationMode mode) async {}
+
+  @override
+  Future<bool> saveImageToGallery({
+    required Uint8List bytes,
+    required String fileName,
+    String mimeType = 'image/jpeg',
+  }) async => true;
 
   @override
   Future<bool> shareText({required String text, String? subject}) async => true;

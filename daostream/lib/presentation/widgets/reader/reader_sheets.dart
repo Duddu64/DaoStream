@@ -293,6 +293,50 @@ Future<void> showReaderSettingsSheet({
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
+                    title: const Text('Gesto de brilho na borda esquerda'),
+                    subtitle: const Text(
+                      'Arraste para cima ou baixo na borda esquerda para ajustar o brilho',
+                    ),
+                    value: extra.brightnessEdgeGesture,
+                    onChanged: (val) {
+                      onExtraChanged(
+                        extra.copyWith(brightnessEdgeGesture: val),
+                      );
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Transição contínua de capítulo'),
+                    subtitle: const Text(
+                      'Puxar no fim do capítulo abre automaticamente o próximo',
+                    ),
+                    value: extra.pullToNextChapter,
+                    onChanged: (val) {
+                      onExtraChanged(extra.copyWith(pullToNextChapter: val));
+                      setModalState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Orientação da tela', style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: ReaderOrientationMode.values.map((o) {
+                      return ChoiceChip(
+                        label: Text(o.label),
+                        selected: extra.orientationMode == o,
+                        onSelected: (_) {
+                          onExtraChanged(extra.copyWith(orientationMode: o));
+                          setModalState(() {});
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('Barra discreta de página'),
                     subtitle: const Text(
                       'Mostra página/capítulo mesmo com o HUD oculto',

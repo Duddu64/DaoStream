@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +15,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -120,6 +123,88 @@ class MainActivity : FlutterActivity() {
                 "setVolumeKeysNavigation" -> {
                     interceptVolumeKeys = call.argument<Boolean>("enabled") ?: false
                     result.success(true)
+                }
+
+                "getScreenBrightness" -> {
+                    try {
+                        val current = window.attributes.screenBrightness
+                        if (current >= 0f) {
+                            result.success(current.toDouble().coerceIn(0.02, 1.0))
+                        } else {
+                            val sys = Settings.System.getInt(
+                                contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                128,
+                            )
+                            result.success((sys / 255.0).coerceIn(0.05, 1.0))
+                        }
+                    } catch (_: Exception) {
+                        result.success(0.5)
+                    }
+                }
+
+                "setScreenBrightness" -> {
+                    val value = call.argument<Double>("value")
+                    runOnUiThread {
+                        val lp = window.attributes
+                        lp.screenBrightness = if (value == null || value < 0.0) {
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        } else {
+                            value.coerceIn(0.02, 1.0).toFloat()
+                        }
+                        window.attributes = lp
+                    }
+                    result.success(true)
+                }
+
+                "saveImageToGallery" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val rawName = call.argument<String>("fileName") ?: "daostream_page.jpg"
+                    val mimeType = call.argument<String>("mimeType") ?: "image/jpeg"
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    val safeName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                                put(
+                                    MediaStore.Images.Media.RELATIVE_PATH,
+                                    "${Environment.DIRECTORY_PICTURES}/DaoStream",
+                                )
+                                put(MediaStore.Images.Media.IS_PENDING, 1)
+                            }
+                            val uri = contentResolver.insert(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                values,
+                            )
+                            if (uri == null) {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(bytes)
+                                out.flush()
+                            }
+                            values.clear()
+                            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                            contentResolver.update(uri, values, null, null)
+                            result.success(true)
+                        } else {
+                            val dir = File(
+                                getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: filesDir,
+                                "DaoStream",
+                            )
+                            if (!dir.exists()) dir.mkdirs()
+                            File(dir, safeName).writeBytes(bytes)
+                            result.success(true)
+                        }
+                    } catch (e: Exception) {
+                        result.error("SAVE_IMAGE_ERROR", e.message, null)
+                    }
                 }
 
                 "shareText" -> {

@@ -158,6 +158,12 @@
 - [x] `DeepLinkNavigator` integrado ao `AppShell` (abre Perfil, Obra, Thread de Post ou Clipe/Reels com lookup cache-first + fallback em relay) e links de compartilhamento atualizados em Obras, Posts, Clipes e Perfis
 - [x] `DaoQrCodeView` (ISO/IEC 18004 via `package:qr` com zona silenciosa garantida) e modais `showProfileQrSheet` / `showWorkQrSheet` / `showOpenDeepLinkSheet` integrados em `ProfileScreen`, `UserProfileScreen` e `WorkDetailScreen`
 
+### Etapa 5 — Leitor Mobile Pro (Kotatsu / Mihon)
+- [x] Gesto vertical de brilho na borda esquerda do `ReaderScreen` com HUD flutuante e controle nativo de brilho da janela Android (`setScreenBrightness`/`getScreenBrightness` em `MainActivity.kt`, restaurando o brilho do sistema ao sair)
+- [x] Trava de orientação da tela (`Automático` / `Retrato` / `Paisagem`) configurável na gaveta do leitor e restaurada automaticamente no `dispose()`
+- [x] Transição contínua entre capítulos (puxar no fim do capítulo Webtoon com indicador visual/háptico + avanço contínuo no fim do capítulo Horizontal/Página Dupla)
+- [x] Menu de ações ao segurar qualquer página (`reader_page_actions_sheet.dart`): **Salvar página na galeria** (`MediaStore` `Pictures/DaoStream` sem permissão extra no Android 10+), **Compartilhar página** via Share Sheet nativo e **Copiar link da obra**
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada
