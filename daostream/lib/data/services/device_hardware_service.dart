@@ -19,6 +19,14 @@ abstract interface class IDeviceHardwareService {
 
   Future<void> setImmersiveFullscreen(bool immersive);
 
+  /// Abre o menu de compartilhamento nativo do Android (`Intent.ACTION_SEND`).
+  /// Retorna `true` se o chooser nativo foi aberto, ou `false` caso tenha usado
+  /// fallback de área de transferência (Windows/Web/Linux).
+  Future<bool> shareText({required String text, String? subject});
+
+  /// Verifica se o dispositivo possui conectividade de rede ativa.
+  Future<bool> checkIsOnline();
+
   void dispose();
 }
 
@@ -93,6 +101,40 @@ class DeviceHardwareService implements IDeviceHardwareService {
       );
     } catch (_) {
       // Ignorado com segurança em ambientes de teste headless.
+    }
+  }
+
+  @override
+  Future<bool> shareText({required String text, String? subject}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    if (_isAndroid) {
+      try {
+        final opened = await _channel.invokeMethod<bool>(
+          'shareText',
+          <String, dynamic>{
+            'text': trimmed,
+            if (subject != null && subject.trim().isNotEmpty)
+              'subject': subject.trim(),
+          },
+        );
+        if (opened == true) return true;
+      } catch (_) {
+        // Fallback seguro para área de transferência caso falhe.
+      }
+    }
+    await Clipboard.setData(ClipboardData(text: trimmed));
+    return false;
+  }
+
+  @override
+  Future<bool> checkIsOnline() async {
+    if (!_isAndroid) return true;
+    try {
+      final result = await _channel.invokeMethod<bool>('isOnline');
+      return result ?? true;
+    } catch (_) {
+      return true;
     }
   }
 

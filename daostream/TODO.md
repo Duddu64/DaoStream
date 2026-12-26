@@ -150,4 +150,4 @@
 - [x] Tela cheia imersiva (`immersiveSticky`), navegação pelos botões de Volume (+/-) via canal nativo `app.daostream/device`, pré-carregamento deduplicado das próximas 3 páginas e `FLAG_KEEP_SCREEN_ON` durante leitura/Reels
 
 ### Etapa 3 — Offline UX & Compartilhamento Nativo Android (`v0.5.0`)
-- [ ] Faixa de status offline com atalho para Downloads Offline, compartilhamento nativo do Android e release `v0.5.0`
+- [x] Faixa de status offline (`OfflineStatusBanner` + `ConnectivityManager` nativo) com atalho em 1 toque para Downloads Offline, compartilhamento nativo do Android (`Intent.ACTION_SEND`) em Posts, Clipes e Obras, e preparo da release `v0.5.0+6`

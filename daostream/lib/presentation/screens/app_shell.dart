@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/update_controller.dart';
+import '../widgets/offline_status_banner.dart';
 import '../widgets/post_composer_sheet.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/update_dialog.dart';
@@ -256,6 +257,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               child: Column(
                 children: [
                   const UpdateAvailableBanner(),
+                  const OfflineStatusBanner(),
                   const _LegalConsentBanner(),
                   Expanded(
                     child: IndexedStack(
@@ -275,6 +277,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       body: Column(
         children: [
           const UpdateAvailableBanner(),
+          const OfflineStatusBanner(),
           const _LegalConsentBanner(),
           Expanded(
             child: IndexedStack(index: _screenIndex, children: _screens),

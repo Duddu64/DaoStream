@@ -9,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -70,6 +72,49 @@ class MainActivity : FlutterActivity() {
                 "setVolumeKeysNavigation" -> {
                     interceptVolumeKeys = call.argument<Boolean>("enabled") ?: false
                     result.success(true)
+                }
+
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val subject = call.argument<String>("subject")
+                    if (text.isBlank()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            if (!subject.isNullOrBlank()) {
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                            }
+                        }
+                        val chooser = Intent.createChooser(
+                            sendIntent,
+                            subject?.takeIf { it.isNotBlank() } ?: "Compartilhar",
+                        )
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SHARE_ERROR", e.message, null)
+                    }
+                }
+
+                "isOnline" -> {
+                    try {
+                        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                        val online = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val network = cm.activeNetwork
+                            val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+                            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                        } else {
+                            @Suppress("DEPRECATION")
+                            cm.activeNetworkInfo?.isConnected == true
+                        }
+                        result.success(online)
+                    } catch (_: Exception) {
+                        result.success(true)
+                    }
                 }
 
                 else -> result.notImplemented()

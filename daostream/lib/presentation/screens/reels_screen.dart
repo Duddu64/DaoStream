@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_parsers.dart';
@@ -591,18 +590,22 @@ class _ReelVideoPageState extends ConsumerState<_ReelVideoPage> {
                   color: Colors.white,
                   label: 'Enviar',
                   onTap: () async {
-                    await Clipboard.setData(
-                      ClipboardData(
-                        text:
-                            '${video.title} — por $authorLabel no DaoStream\n${video.videoUrl}',
-                      ),
-                    );
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Link do clipe copiado para compartilhar.'),
-                      ),
-                    );
+                    final openedNative = await ref
+                        .read(deviceHardwareServiceProvider)
+                        .shareText(
+                          text:
+                              '${video.title} — por $authorLabel no DaoStream\n${video.videoUrl}',
+                          subject: video.title,
+                        );
+                    if (!openedNative && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Link do clipe copiado para compartilhar.',
+                          ),
+                        ),
+                      );
+                    }
                   },
                 ),
                 const SizedBox(height: 14),

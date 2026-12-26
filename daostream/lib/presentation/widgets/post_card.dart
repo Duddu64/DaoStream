@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/device_hardware_service.dart';
 import '../../domain/entities/interaction.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/entities/user_profile.dart';
@@ -554,15 +554,21 @@ class _PostCardState extends ConsumerState<PostCard> {
                         : post.displayContent;
                     final shareText =
                         '$authorLabel no DaoStream:\n$snippet\nnostr:${post.id}';
-                    await Clipboard.setData(ClipboardData(text: shareText));
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Link/texto do post copiado para compartilhar.',
+                    final openedNative = await ref
+                        .read(deviceHardwareServiceProvider)
+                        .shareText(
+                          text: shareText,
+                          subject: 'Post de $authorLabel no DaoStream',
+                        );
+                    if (!openedNative && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Link/texto do post copiado para compartilhar.',
+                          ),
                         ),
-                      ),
-                    );
+                      );
+                    }
                   },
                 ),
                 if (isOwnPost)

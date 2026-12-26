@@ -50,6 +50,12 @@ class _FakeDeviceHardwareService implements IDeviceHardwareService {
   }
 
   @override
+  Future<bool> shareText({required String text, String? subject}) async => true;
+
+  @override
+  Future<bool> checkIsOnline() async => true;
+
+  @override
   void dispose() {
     controller.close();
   }

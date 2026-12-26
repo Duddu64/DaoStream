@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
+import '../../data/services/device_hardware_service.dart';
 import '../../data/services/external_url_launcher.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/reading_list.dart';
@@ -178,6 +179,27 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
             pinned: true,
             title: Text(work.title),
             actions: [
+              IconButton(
+                tooltip: 'Compartilhar obra',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () async {
+                  final text =
+                      '${work.title} (${work.workType.name.toUpperCase()}) no DaoStream\n'
+                      'nostr:${work.coordinate.toTagValue()}';
+                  final openedNative = await ref
+                      .read(deviceHardwareServiceProvider)
+                      .shareText(text: text, subject: work.title);
+                  if (!openedNative && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Referência da obra copiada para compartilhar.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
               if (isWorkCreator)
                 IconButton(
                   tooltip: 'Editar obra (kind 35001)',
