@@ -63,3 +63,27 @@ class VideoPostEntity {
   @override
   int get hashCode => id.hashCode;
 }
+
+/// Comentário **NIP-22 (`kind: 1111`)** vinculado a um vídeo/clipe NIP-71.
+class VideoCommentEntity {
+  final String id;
+  final String videoEventId;
+  final String authorPubKey;
+  final String content;
+  final DateTime createdAt;
+
+  const VideoCommentEntity({
+    required this.id,
+    required this.videoEventId,
+    required this.authorPubKey,
+    required this.content,
+    required this.createdAt,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is VideoCommentEntity && id == other.id;
+
+  @override
+  int get hashCode => id.hashCode;
+}

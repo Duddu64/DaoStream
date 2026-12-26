@@ -28,6 +28,9 @@ abstract interface class ISdkAdAdapter {
 
   Future<bool> showInterstitial({required String placementTag});
 
+  /// Pré-carrega um vídeo premiado em segundo plano para reduzir timeouts frios.
+  Future<bool> preloadRewardedVideo({required String placementTag});
+
   /// Exibe vídeo premiado voluntário e retorna `true` apenas quando o usuário
   /// completa a exibição do vídeo (para liberar o passe temporário sem anúncios).
   Future<bool> showRewardedVideo({required String placementTag});
@@ -58,6 +61,10 @@ class NoOpSdkAdAdapter implements ISdkAdAdapter {
 
   @override
   Future<bool> showInterstitial({required String placementTag}) async => false;
+
+  @override
+  Future<bool> preloadRewardedVideo({required String placementTag}) async =>
+      false;
 
   @override
   Future<bool> showRewardedVideo({required String placementTag}) async => false;
@@ -108,7 +115,11 @@ class InterstitialCooldownPolicy {
 class StartIoSdkAdAdapter implements ISdkAdAdapter {
   final String? _appId;
   final AppLogger? _logger;
-  bool _configured = false;
+  bool? _lastTestMode;
+  StartAppRewardedVideoAd? _preloadedRewarded;
+  Completer<bool>? _preloadedRewardedCompleter;
+  bool _preloadedRewardedCompleted = false;
+  bool _preloadingRewarded = false;
 
   StartIoSdkAdAdapter({required String? appId, AppLogger? logger})
     : _appId = appId?.trim(),
@@ -132,8 +143,9 @@ class StartIoSdkAdAdapter implements ISdkAdAdapter {
 
   @override
   Future<void> configure({required bool testMode}) async {
-    if (!isConfigured || _configured) return;
-    _configured = true;
+    if (!isConfigured || _lastTestMode == testMode) return;
+    _lastTestMode = testMode;
+    _clearPreloadedRewarded();
     try {
       await StartAppSdk().setTestAdsEnabled(testMode);
       _logger?.info(
@@ -147,6 +159,17 @@ class StartIoSdkAdAdapter implements ISdkAdAdapter {
         error: e,
       );
     }
+  }
+
+  void _clearPreloadedRewarded() {
+    _preloadedRewarded?.dispose();
+    _preloadedRewarded = null;
+    if (_preloadedRewardedCompleter != null &&
+        !_preloadedRewardedCompleter!.isCompleted) {
+      _preloadedRewardedCompleter!.complete(_preloadedRewardedCompleted);
+    }
+    _preloadedRewardedCompleter = null;
+    _preloadedRewardedCompleted = false;
   }
 
   @override
@@ -167,84 +190,177 @@ class StartIoSdkAdAdapter implements ISdkAdAdapter {
   @override
   Future<bool> showInterstitial({required String placementTag}) async {
     if (!isConfigured) return false;
-    final completer = Completer<bool>();
-    StartAppInterstitialAd? ad;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final completer = Completer<bool>();
+      StartAppInterstitialAd? ad;
 
-    void finish(bool shown) {
-      ad?.dispose();
-      ad = null;
-      if (!completer.isCompleted) completer.complete(shown);
-    }
-
-    try {
-      ad = await StartAppSdk().loadInterstitialAd(
-        prefs: StartAppAdPreferences(adTag: placementTag),
-        onAdDisplayed: () {},
-        onAdHidden: () => finish(true),
-        onAdNotDisplayed: () => finish(false),
-      );
-      final displayed = await ad!.show();
-      if (!displayed) {
-        finish(false);
+      void finish(bool shown) {
+        ad?.dispose();
+        ad = null;
+        if (!completer.isCompleted) completer.complete(shown);
       }
-      return completer.future.timeout(
-        const Duration(seconds: 60),
-        onTimeout: () {
+
+      try {
+        ad = await StartAppSdk().loadInterstitialAd(
+          prefs: StartAppAdPreferences(adTag: placementTag),
+          onAdDisplayed: () {},
+          onAdHidden: () => finish(true),
+          onAdNotDisplayed: () => finish(false),
+        );
+        final displayed = await ad!.show();
+        if (!displayed) {
           finish(false);
-          return false;
+        }
+        return completer.future.timeout(
+          const Duration(seconds: 60),
+          onTimeout: () {
+            finish(false);
+            return false;
+          },
+        );
+      } catch (e) {
+        finish(false);
+        final errStr = '$e'.toLowerCase();
+        final shouldRetry =
+            attempt == 0 &&
+            (errStr.contains('timeout') || errStr.contains('retry'));
+        if (shouldRetry) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        _logger?.warning(
+          'StartIoAds',
+          'Falha ao carregar/exibir interstitial ($placementTag)',
+          error: e,
+        );
+        return false;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> preloadRewardedVideo({required String placementTag}) async {
+    if (!isConfigured || _preloadedRewarded != null || _preloadingRewarded) {
+      return _preloadedRewarded != null;
+    }
+    _preloadingRewarded = true;
+    try {
+      final completer = Completer<bool>();
+      _preloadedRewardedCompleted = false;
+      final loaded = await StartAppSdk().loadRewardedVideoAd(
+        prefs: StartAppAdPreferences(adTag: placementTag),
+        onVideoCompleted: () => _preloadedRewardedCompleted = true,
+        onAdHidden: () {
+          _preloadedRewarded?.dispose();
+          _preloadedRewarded = null;
+          if (!completer.isCompleted) {
+            completer.complete(_preloadedRewardedCompleted);
+          }
+        },
+        onAdNotDisplayed: () {
+          _preloadedRewarded?.dispose();
+          _preloadedRewarded = null;
+          if (!completer.isCompleted) completer.complete(false);
         },
       );
+      _preloadedRewarded = loaded;
+      _preloadedRewardedCompleter = completer;
+      return true;
     } catch (e) {
-      _logger?.warning(
+      _logger?.debug(
         'StartIoAds',
-        'Falha ao carregar/exibir interstitial ($placementTag)',
-        error: e,
+        'Preload de vídeo premiado ($placementTag) indisponível: $e',
       );
-      finish(false);
       return false;
+    } finally {
+      _preloadingRewarded = false;
     }
   }
 
   @override
   Future<bool> showRewardedVideo({required String placementTag}) async {
     if (!isConfigured) return false;
-    final completer = Completer<bool>();
-    StartAppRewardedVideoAd? ad;
-    var rewarded = false;
 
-    void finish() {
-      ad?.dispose();
-      ad = null;
-      if (!completer.isCompleted) completer.complete(rewarded);
-    }
-
-    try {
-      ad = await StartAppSdk().loadRewardedVideoAd(
-        prefs: StartAppAdPreferences(adTag: placementTag),
-        onVideoCompleted: () => rewarded = true,
-        onAdHidden: finish,
-        onAdNotDisplayed: finish,
-      );
-      final displayed = await ad!.show();
-      if (!displayed) {
-        finish();
+    // 1) Se já houver um vídeo premiado pré-carregado, exibe imediatamente.
+    final cached = _preloadedRewarded;
+    final cachedCompleter = _preloadedRewardedCompleter;
+    if (cached != null && cachedCompleter != null) {
+      _preloadedRewarded = null;
+      _preloadedRewardedCompleter = null;
+      try {
+        final displayed = await cached.show();
+        if (!displayed) {
+          cached.dispose();
+          if (!cachedCompleter.isCompleted) cachedCompleter.complete(false);
+          return false;
+        }
+        return cachedCompleter.future.timeout(
+          const Duration(seconds: 120),
+          onTimeout: () {
+            cached.dispose();
+            return _preloadedRewardedCompleted;
+          },
+        );
+      } catch (e) {
+        cached.dispose();
+        _logger?.warning(
+          'StartIoAds',
+          'Falha ao exibir vídeo pré-carregado ($placementTag)',
+          error: e,
+        );
       }
-      return completer.future.timeout(
-        const Duration(seconds: 120),
-        onTimeout: () {
-          finish();
-          return rewarded;
-        },
-      );
-    } catch (e) {
-      _logger?.warning(
-        'StartIoAds',
-        'Falha ao carregar/exibir vídeo premiado ($placementTag)',
-        error: e,
-      );
-      finish();
-      return false;
     }
+
+    // 2) Cold-load com 1 retry automático caso o plugin dê timeout (3s) ou status 204/retry.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final completer = Completer<bool>();
+      StartAppRewardedVideoAd? ad;
+      var rewarded = false;
+
+      void finish() {
+        ad?.dispose();
+        ad = null;
+        if (!completer.isCompleted) completer.complete(rewarded);
+      }
+
+      try {
+        ad = await StartAppSdk().loadRewardedVideoAd(
+          prefs: StartAppAdPreferences(adTag: placementTag),
+          onVideoCompleted: () => rewarded = true,
+          onAdHidden: finish,
+          onAdNotDisplayed: finish,
+        );
+        final displayed = await ad!.show();
+        if (!displayed) {
+          finish();
+        }
+        return completer.future.timeout(
+          const Duration(seconds: 120),
+          onTimeout: () {
+            finish();
+            return rewarded;
+          },
+        );
+      } catch (e) {
+        finish();
+        final errStr = '$e'.toLowerCase();
+        final shouldRetry =
+            attempt == 0 &&
+            (errStr.contains('timeout') || errStr.contains('retry'));
+        if (shouldRetry) {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          continue;
+        }
+        _logger?.warning(
+          'StartIoAds',
+          'Falha ao carregar/exibir vídeo premiado ($placementTag)',
+          error: e,
+        );
+        return false;
+      }
+    }
+    return false;
   }
 }
 

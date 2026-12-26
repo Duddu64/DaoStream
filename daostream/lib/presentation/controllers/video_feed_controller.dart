@@ -130,3 +130,60 @@ final videoFeedProvider =
     AsyncNotifierProvider<VideoFeedNotifier, List<VideoPostEntity>>(
       VideoFeedNotifier.new,
     );
+
+/// Comentários ao vivo **NIP-22 (`kind: 1111`)** para um vídeo específico.
+final videoCommentsProvider = StreamProvider.autoDispose
+    .family<List<VideoCommentEntity>, String>((ref, videoEventId) async* {
+      final repo = ref.watch(videoRepositoryProvider);
+      final mutedPubKeys = ref.watch(mutedPubKeysProvider);
+      final mutedWords = ref.watch(
+        appPreferencesProvider.select((p) => p.mutedWords),
+      );
+      final deletedIds = ref.watch(deletedEventIdsProvider);
+
+      final activeMuteList = (mutedPubKeys.isEmpty && mutedWords.isEmpty)
+          ? null
+          : MuteListEntity(
+              ownerPubKey: '',
+              mutedPubKeys: mutedPubKeys,
+              mutedWords: mutedWords,
+              updatedAt: DateTime.now().toUtc(),
+            );
+
+      final byId = <String, VideoCommentEntity>{};
+      yield const <VideoCommentEntity>[];
+
+      await for (final comment in repo.listenToVideoComments(
+        videoEventId,
+        activeMuteList: activeMuteList,
+      )) {
+        if (deletedIds.contains(comment.id.toLowerCase())) continue;
+        byId[comment.id] = comment;
+        final sorted = byId.values.toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        yield List<VideoCommentEntity>.unmodifiable(sorted);
+      }
+    });
+
+/// Clipes / vídeos NIP-71 publicados por um criador específico (`pubKeyHex`).
+final userVideosProvider = StreamProvider.autoDispose
+    .family<List<VideoPostEntity>, String>((ref, pubKeyHex) async* {
+      final normalizedPk = pubKeyHex.trim().toLowerCase();
+      final repo = ref.watch(videoRepositoryProvider);
+      final deletedIds = ref.watch(deletedEventIdsProvider);
+
+      final byId = <String, VideoPostEntity>{};
+      yield const <VideoPostEntity>[];
+
+      await for (final video in repo.listenToVideos(
+        authors: [normalizedPk],
+        limit: 40,
+      )) {
+        if (video.authorPubKey.toLowerCase() != normalizedPk) continue;
+        if (deletedIds.contains(video.id.toLowerCase())) continue;
+        byId[video.id] = video;
+        final sorted = byId.values.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        yield List<VideoPostEntity>.unmodifiable(sorted);
+      }
+    });

@@ -18,6 +18,7 @@ import '../controllers/theme_controller.dart';
 import '../screens/post_thread_screen.dart';
 import '../screens/user_profile_screen.dart';
 import '../screens/work_detail_screen.dart';
+import 'double_tap_heart_overlay.dart';
 import 'spoiler_shield.dart';
 import 'video_player_card.dart';
 import 'zap_dialog.dart';
@@ -292,7 +293,10 @@ class _PostCardState extends ConsumerState<PostCard> {
           ),
         if (post.hasImages) ...[
           if (post.displayContent.isNotEmpty) const SizedBox(height: 10),
-          _PostMediaCarousel(images: post.imageMedia),
+          DoubleTapHeartOverlay(
+            onDoubleTap: () => _handleLike(isLiked),
+            child: _PostMediaCarousel(images: post.imageMedia),
+          ),
         ],
         if (post.hasVideos) ...[
           if (post.displayContent.isNotEmpty || post.hasImages)

@@ -13,9 +13,22 @@ import '../mappers/video_post_mapper.dart';
 
 abstract interface class IVideoRepository {
   Stream<VideoPostEntity> listenToVideos({
+    List<String>? authors,
     List<String>? hashtags,
     int limit = 40,
     MuteListEntity? activeMuteList,
+  });
+
+  Stream<VideoCommentEntity> listenToVideoComments(
+    String videoEventId, {
+    int limit = 60,
+    MuteListEntity? activeMuteList,
+  });
+
+  Future<VideoCommentEntity> publishVideoComment({
+    required VideoPostEntity video,
+    required String content,
+    required NostrSigner signer,
   });
 
   Future<VideoPostEntity> publishVideo({
@@ -51,16 +64,26 @@ class VideoRepository implements IVideoRepository {
 
   @override
   Stream<VideoPostEntity> listenToVideos({
+    List<String>? authors,
     List<String>? hashtags,
     int limit = 40,
     MuteListEntity? activeMuteList,
   }) async* {
     await _nostrDataSource.initRelays();
 
+    final normalizedAuthors = authors
+        ?.map((a) => a.trim().toLowerCase())
+        .where(isValidHex64)
+        .toSet()
+        .toList(growable: false);
+
     final seenIds = <String>{};
     await for (final event in _nostrDataSource.subscribeFilters([
       NostrFilter(
         kinds: const [NostrKinds.shortVideo, NostrKinds.video],
+        authors: normalizedAuthors != null && normalizedAuthors.isNotEmpty
+            ? normalizedAuthors
+            : null,
         t: hashtags != null && hashtags.isNotEmpty ? hashtags : null,
         limit: limit,
       ),
@@ -81,6 +104,97 @@ class VideoRepository implements IVideoRepository {
 
       yield video;
     }
+  }
+
+  @override
+  Stream<VideoCommentEntity> listenToVideoComments(
+    String videoEventId, {
+    int limit = 60,
+    MuteListEntity? activeMuteList,
+  }) async* {
+    final normId = videoEventId.trim().toLowerCase();
+    if (!isValidHex64(normId)) return;
+    await _nostrDataSource.initRelays();
+
+    final seenIds = <String>{};
+    await for (final event in _nostrDataSource.subscribeFilters([
+      NostrFilter(
+        kinds: const [NostrKinds.comment],
+        additionalFilters: <String, dynamic>{
+          '#E': [normId],
+        },
+        limit: limit,
+      ),
+      NostrFilter(
+        kinds: const [NostrKinds.comment],
+        e: [normId],
+        limit: limit,
+      ),
+    ])) {
+      if (event.kind != NostrKinds.comment) continue;
+      final id = event.id?.toLowerCase();
+      final createdAt = event.createdAt;
+      final body = (event.content ?? '').trim();
+      if (id == null ||
+          createdAt == null ||
+          body.isEmpty ||
+          !isValidHex64(id) ||
+          !isValidHex64(event.pubkey) ||
+          !seenIds.add(id)) {
+        continue;
+      }
+
+      final author = event.pubkey.toLowerCase();
+      if (activeMuteList != null &&
+          (activeMuteList.isPubKeyMuted(author) ||
+              activeMuteList.isEventMuted(id) ||
+              activeMuteList.matchesContentOrTags(body, const []))) {
+        continue;
+      }
+
+      yield VideoCommentEntity(
+        id: id,
+        videoEventId: normId,
+        authorPubKey: author,
+        content: body,
+        createdAt: createdAt.toUtc(),
+      );
+    }
+  }
+
+  @override
+  Future<VideoCommentEntity> publishVideoComment({
+    required VideoPostEntity video,
+    required String content,
+    required NostrSigner signer,
+  }) async {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Comentário não pode ficar vazio.');
+    }
+    final kindStr = '${video.kind}';
+    final event = await _nostrDataSource.publishEvent(
+      kind: NostrKinds.comment,
+      content: trimmed,
+      tags: <List<String>>[
+        ['E', video.id],
+        ['K', kindStr],
+        ['P', video.authorPubKey],
+        ['e', video.id],
+        ['k', kindStr],
+        ['p', video.authorPubKey],
+      ],
+      signer: signer,
+    );
+    _localStore?.upsertEvent(event);
+
+    return VideoCommentEntity(
+      id: event.id?.toLowerCase() ?? '',
+      videoEventId: video.id,
+      authorPubKey: event.pubkey.toLowerCase(),
+      content: trimmed,
+      createdAt: event.createdAt?.toUtc() ?? DateTime.now().toUtc(),
+    );
   }
 
   @override

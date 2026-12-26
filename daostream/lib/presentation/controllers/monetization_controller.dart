@@ -191,6 +191,7 @@ class MonetizationController extends Notifier<MonetizationState> {
               .configure(
                 testMode:
                     cfg.sdkAdsTestMode ||
+                    result.sdkAds.testMode ||
                     cfg.environment != AppEnvironment.prod,
               ),
         );
@@ -275,6 +276,15 @@ class MonetizationController extends Notifier<MonetizationState> {
       _interstitialPolicy.markShown(now: now);
     }
     return shown;
+  }
+
+  /// Pré-carrega o vídeo premiado em segundo plano quando o usuário abre a tela de Planos.
+  Future<bool> preloadRewardedVideoIfEligible() async {
+    final hasConsent = ref.read(appPreferencesProvider).hasAcceptedCurrentLegal;
+    if (!canUseSdkAds(hasLegalConsent: hasConsent)) return false;
+    return ref
+        .read(sdkAdAdapterProvider)
+        .preloadRewardedVideo(placementTag: 'rewarded_ad_free_pass');
   }
 
   /// Vídeo premiado voluntário: se o usuário completar o vídeo, concede passe

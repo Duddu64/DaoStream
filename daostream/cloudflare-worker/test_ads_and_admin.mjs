@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   buildContextualAmazonAd,
   buildHouseAds,
+  decodeNpubToHex,
   isAdminPubkey,
   recordAdMetric,
   validateAdminAdPayload,
@@ -41,10 +42,14 @@ assert.equal(house.length, 2);
 assert.equal(house[0].internal_action, 'open_plans');
 assert.equal(house[1].internal_action, 'open_support_creators');
 
-// 3) Admin pubkey allowlist
+// 3) Admin pubkey allowlist (supports both 64-char hex and Bech32 npub1...)
 assert.equal(isAdminPubkey(adminPk, { ADMIN_PUBKEYS: `${adminPk}, ${userPk}` }), true);
 assert.equal(isAdminPubkey('c'.repeat(64), { ADMIN_PUBKEYS: adminPk }), false);
 assert.equal(isAdminPubkey(adminPk, {}), false);
+const botNpub = 'npub1dsqkhay08ec2vvwn3xrt7mhxm0wx55v7pr8vhppkq3tyjm9a3wws28ujt9';
+const botHex = '6c016bf48f3e70a631d38986bf6ee6dbdc6a519e08cecb84360456496cbd8b9d';
+assert.equal(decodeNpubToHex(botNpub), botHex);
+assert.equal(isAdminPubkey(botHex, { ADMIN_PUBKEYS: botNpub }), true);
 
 // 4) Admin campaign payload validation (strict HTTPS)
 const badHttp = validateAdminAdPayload({
@@ -121,11 +126,12 @@ const singleQuoteResp = await worker.fetch(
 const singleQuoteJson = await singleQuoteResp.json();
 assert.equal(singleQuoteJson.catalog_keys['2026-12'], rawB64);
 
-// 9) Worker /v1/session returns sdk_ads kill-switch & cooldown configuration
+// 9) Worker /v1/session returns sdk_ads kill-switch, test_mode & cooldown configuration
 const sdkResp = await worker.fetch(
   new Request('https://gateway.example/v1/session'),
   {
     SDK_AD_PROVIDER: 'startio',
+    SDK_TEST_MODE: 'true',
     SDK_INTERSTITIAL_COOLDOWN_MIN: '12',
     SDK_CHAPTERS_PER_INTERSTITIAL: '4',
     SDK_REWARDED_AD_FREE_MINUTES: '180',
@@ -134,6 +140,7 @@ const sdkResp = await worker.fetch(
 const sdkJson = await sdkResp.json();
 assert.deepEqual(sdkJson.sdk_ads, {
   provider: 'startio',
+  test_mode: true,
   interstitial_cooldown_min: 12,
   chapters_per_interstitial: 4,
   rewarded_ad_free_minutes: 180,

@@ -13,6 +13,7 @@ import '../controllers/post_bookmarks_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/user_profile_controller.dart';
+import '../widgets/creator_clips_grid_tab.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/post_card.dart';
 import '../widgets/reading_stats_card.dart';
@@ -134,7 +135,7 @@ class ProfileScreen extends ConsumerWidget {
             : shortNpub;
 
         return DefaultTabController(
-          length: 4,
+          length: 5,
           child: Scaffold(
             appBar: AppBar(
               title: Row(
@@ -358,10 +359,15 @@ class ProfileScreen extends ConsumerWidget {
                       indicatorColor: cs.primary,
                       labelColor: cs.primary,
                       unselectedLabelColor: cs.onSurfaceVariant,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 6),
                       tabs: [
                         const Tab(
                           icon: Icon(Icons.grid_on_rounded),
                           text: 'Obras',
+                        ),
+                        const Tab(
+                          icon: Icon(Icons.play_circle_outline_rounded),
+                          text: 'Clipes',
                         ),
                         const Tab(
                           icon: Icon(Icons.dynamic_feed_outlined),
@@ -388,6 +394,10 @@ class ProfileScreen extends ConsumerWidget {
                     emptyTitle: 'Nenhuma obra publicada ainda',
                     emptySubtitle:
                         'Toque no botão + na barra inferior para publicar seu mangá ou manhwa.',
+                  ),
+                  CreatorClipsGridTab(
+                    pubKeyHex: pubKeyHex,
+                    isOwnProfile: true,
                   ),
                   _UserPostsTab(pubKeyHex: pubKeyHex),
                   _UserMediaGridTab(pubKeyHex: pubKeyHex),

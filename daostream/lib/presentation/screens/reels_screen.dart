@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../data/repositories/video_repository.dart';
 import '../../domain/entities/interaction.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/monetization.dart';
@@ -17,6 +18,7 @@ import '../controllers/monetization_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../controllers/video_feed_controller.dart';
+import '../widgets/double_tap_heart_overlay.dart';
 import '../widgets/native_ad_card.dart';
 import '../widgets/report_content_sheet.dart';
 import '../widgets/spoiler_shield.dart';
@@ -32,15 +34,43 @@ import 'work_detail_screen.dart';
 /// [VideoPlayerCard], garantindo que apenas 1 vídeo por vez mantenha um
 /// `VideoPlayerController` alocado.
 class ReelsScreen extends ConsumerStatefulWidget {
-  const ReelsScreen({super.key});
+  final String? initialVideoId;
+  final List<VideoPostEntity>? overrideVideos;
+
+  const ReelsScreen({
+    super.key,
+    this.initialVideoId,
+    this.overrideVideos,
+  });
 
   @override
   ConsumerState<ReelsScreen> createState() => _ReelsScreenState();
 }
 
 class _ReelsScreenState extends ConsumerState<ReelsScreen> {
-  final _pageController = PageController();
-  int _currentPage = 0;
+  late final PageController _pageController;
+  late int _currentPage;
+  bool _appliedInitialJump = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialIdx = _findInitialIndex(widget.overrideVideos);
+    _currentPage = initialIdx;
+    _pageController = PageController(initialPage: initialIdx);
+    if (widget.overrideVideos != null) {
+      _appliedInitialJump = true;
+    }
+  }
+
+  int _findInitialIndex(List<VideoPostEntity>? list) {
+    final targetId = widget.initialVideoId?.trim().toLowerCase();
+    if (targetId == null || targetId.isEmpty || list == null || list.isEmpty) {
+      return 0;
+    }
+    final idx = list.indexWhere((v) => v.id.toLowerCase() == targetId);
+    return idx >= 0 ? idx : 0;
+  }
 
   @override
   void dispose() {
@@ -71,7 +101,9 @@ class _ReelsScreenState extends ConsumerState<ReelsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final videosAsync = ref.watch(videoFeedProvider);
+    final videosAsync = widget.overrideVideos != null
+        ? AsyncData<List<VideoPostEntity>>(widget.overrideVideos!)
+        : ref.watch(videoFeedProvider);
     final monetization = ref.watch(monetizationControllerProvider);
     final autoplayMode = ref.watch(
       appPreferencesProvider.select((p) => p.videoAutoplayMode),
@@ -192,6 +224,23 @@ class _ReelsScreenState extends ConsumerState<ReelsScreen> {
           }
 
           final slots = _buildSlots(videos, monetization);
+          if (!_appliedInitialJump && widget.initialVideoId != null) {
+            final idx = slots.indexWhere(
+              (s) =>
+                  s.video != null &&
+                  s.video!.id.toLowerCase() ==
+                      widget.initialVideoId!.trim().toLowerCase(),
+            );
+            _appliedInitialJump = true;
+            if (idx > 0) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _pageController.hasClients) {
+                  _pageController.jumpToPage(idx);
+                  setState(() => _currentPage = idx);
+                }
+              });
+            }
+          }
           return PageView.builder(
             controller: _pageController,
             scrollDirection: Axis.vertical,
@@ -416,15 +465,18 @@ class _ReelVideoPageState extends ConsumerState<_ReelVideoPage> {
         ? profile.preferredName
         : shortNpub;
 
-    final player = VideoPlayerCard(
-      videoUrl: video.videoUrl,
-      posterUrl: video.posterUrl,
-      durationLabel: video.formattedDuration,
-      isActive: widget.isActive,
-      autoPlay: widget.autoPlay,
-      muted: widget.muted,
-      showCompactControls: false,
-      onToggleMute: () => ref.read(reelsAudioMutedProvider.notifier).toggle(),
+    final player = DoubleTapHeartOverlay(
+      onDoubleTap: () => _handleLike(isLiked),
+      child: VideoPlayerCard(
+        videoUrl: video.videoUrl,
+        posterUrl: video.posterUrl,
+        durationLabel: video.formattedDuration,
+        isActive: widget.isActive,
+        autoPlay: widget.autoPlay,
+        muted: widget.muted,
+        showCompactControls: false,
+        onToggleMute: () => ref.read(reelsAudioMutedProvider.notifier).toggle(),
+      ),
     );
 
     return Stack(
@@ -478,6 +530,21 @@ class _ReelVideoPageState extends ConsumerState<_ReelVideoPage> {
                   color: isLiked ? Colors.redAccent : Colors.white,
                   label: likesCount > 0 ? '$likesCount' : 'Curtir',
                   onTap: () => _handleLike(isLiked),
+                ),
+                const SizedBox(height: 14),
+                _ReelRailAction(
+                  tooltip: 'Comentários (NIP-22)',
+                  icon: Icons.chat_bubble_outline_rounded,
+                  color: Colors.white,
+                  label: 'Comentar',
+                  onTap: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      builder: (_) => _VideoCommentsSheet(video: video),
+                    );
+                  },
                 ),
                 const SizedBox(height: 14),
                 _ReelRailAction(
@@ -736,6 +803,219 @@ class _ReelRailAction extends StatelessWidget {
                 color: Colors.white,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Gaveta de comentários **NIP-22 (`kind: 1111`)** exibida sobre o vídeo no Reels.
+class _VideoCommentsSheet extends ConsumerStatefulWidget {
+  final VideoPostEntity video;
+
+  const _VideoCommentsSheet({required this.video});
+
+  @override
+  ConsumerState<_VideoCommentsSheet> createState() =>
+      _VideoCommentsSheetState();
+}
+
+class _VideoCommentsSheetState extends ConsumerState<_VideoCommentsSheet> {
+  final _inputController = TextEditingController();
+  final List<VideoCommentEntity> _localPosted = <VideoCommentEntity>[];
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendComment() async {
+    final text = _inputController.text.trim();
+    if (text.isEmpty || _sending) return;
+
+    final session = await ref.read(authControllerProvider.future);
+    if (!mounted) return;
+    if (!session.isAuthenticated || session.signer == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Conecte sua identidade NOSTR na aba Perfil para comentar.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _sending = true);
+    try {
+      final created = await ref
+          .read(videoRepositoryProvider)
+          .publishVideoComment(
+            video: widget.video,
+            content: text,
+            signer: session.signer!,
+          );
+      if (!mounted) return;
+      _inputController.clear();
+      setState(() => _localPosted.add(created));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao publicar comentário NIP-22: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final commentsAsync = ref.watch(videoCommentsProvider(widget.video.id));
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    final remoteList = commentsAsync.value ?? const <VideoCommentEntity>[];
+    final mergedById = <String, VideoCommentEntity>{
+      for (final c in remoteList) c.id: c,
+      for (final c in _localPosted) c.id: c,
+    };
+    final comments = mergedById.values.toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.62,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Comentários (${comments.length})',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: commentsAsync.isLoading && comments.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : comments.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Nenhum comentário ainda. Seja o primeiro a comentar neste clipe!',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(14),
+                      itemCount: comments.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final item = comments[index];
+                        final author = ref
+                            .watch(profileByPubKeyProvider(item.authorPubKey))
+                            .value;
+                        final name =
+                            author?.preferredName.isNotEmpty == true &&
+                                author!.preferredName != item.authorPubKey
+                            ? author.preferredName
+                            : Nip19Helper.formatShortPubKey(item.authorPubKey);
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 15,
+                              backgroundColor: cs.primaryContainer,
+                              foregroundImage: author?.pictureUrl != null
+                                  ? NetworkImage(author!.pictureUrl!)
+                                  : null,
+                              child: Text(
+                                name.isNotEmpty
+                                    ? name.characters.first.toUpperCase()
+                                    : '?',
+                                style: theme.textTheme.labelSmall,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.content,
+                                    style: theme.textTheme.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+            const Divider(height: 1),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _inputController,
+                        enabled: !_sending,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _sendComment(),
+                        decoration: const InputDecoration(
+                          hintText: 'Escreva um comentário (NIP-22)...',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      tooltip: 'Enviar comentário',
+                      onPressed: _sending ? null : _sendComment,
+                      icon: _sending
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.send_rounded, size: 18),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

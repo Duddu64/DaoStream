@@ -13,6 +13,7 @@ import '../controllers/follow_controller.dart';
 import '../controllers/interaction_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../controllers/user_profile_controller.dart';
+import '../widgets/creator_clips_grid_tab.dart';
 import '../widgets/post_card.dart';
 import '../widgets/spoiler_shield.dart';
 import '../widgets/work_card.dart';
@@ -146,7 +147,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
         : shortNpub;
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         body: NestedScrollView(
           headerSliverBuilder: (context, innerBoxIsScrolled) => [
@@ -332,6 +333,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                 TabBar(
                   tabs: const [
                     Tab(text: 'Posts'),
+                    Tab(text: 'Clipes'),
                     Tab(text: 'Obras'),
                     Tab(text: 'Reviews'),
                   ],
@@ -343,6 +345,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
           body: TabBarView(
             children: [
               _UserPostsTab(pubKeyHex: normalizedPk),
+              CreatorClipsGridTab(
+                pubKeyHex: normalizedPk,
+                isOwnProfile: isSelf,
+              ),
               _UserWorksTab(pubKeyHex: normalizedPk),
               _UserReviewsTab(
                 pubKeyHex: normalizedPk,

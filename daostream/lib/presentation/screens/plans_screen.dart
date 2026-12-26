@@ -22,6 +22,17 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
   bool _openingCheckout = false;
   bool _loadingRewarded = false;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(monetizationControllerProvider.notifier)
+          .preloadRewardedVideoIfEligible();
+    });
+  }
+
   Future<void> _watchRewardedPass() async {
     setState(() => _loadingRewarded = true);
     try {

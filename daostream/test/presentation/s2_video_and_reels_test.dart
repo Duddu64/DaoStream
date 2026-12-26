@@ -40,13 +40,41 @@ class _FakeVideoRepository implements IVideoRepository {
 
   @override
   Stream<VideoPostEntity> listenToVideos({
+    List<String>? authors,
     List<String>? hashtags,
     int limit = 40,
     MuteListEntity? activeMuteList,
   }) async* {
     for (final v in videos) {
+      if (authors != null &&
+          authors.isNotEmpty &&
+          !authors.contains(v.authorPubKey.toLowerCase())) {
+        continue;
+      }
       yield v;
     }
+  }
+
+  @override
+  Stream<VideoCommentEntity> listenToVideoComments(
+    String videoEventId, {
+    int limit = 60,
+    MuteListEntity? activeMuteList,
+  }) => const Stream<VideoCommentEntity>.empty();
+
+  @override
+  Future<VideoCommentEntity> publishVideoComment({
+    required VideoPostEntity video,
+    required String content,
+    required NostrSigner signer,
+  }) async {
+    return VideoCommentEntity(
+      id: '8' * 64,
+      videoEventId: video.id,
+      authorPubKey: await signer.getPublicKey(),
+      content: content.trim(),
+      createdAt: DateTime.utc(2026, 12, 26),
+    );
   }
 
   @override

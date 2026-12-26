@@ -137,3 +137,17 @@
 
 ### S3 — Qualidade, Performance & Release `v0.4.0`
 - [x] Auditoria de memória/performance (`cacheWidth` no carrossel de fotos, grade de mídia e posters de vídeo), enriquecimento do `DiagnosticsScreen` (LGPD, Start.io SDK, vídeo), atualização de `relay/policy/daostream_policy.py` (`21`, `22`, `1984`, `10003`) com testes Python, l10n PT/EN e bump para `v0.4.0+4`
+
+---
+
+## Roadmap Mobile First (`v0.5.0`)
+
+### Etapa 1 — Start.io Resiliente & Reels/Social Interativo
+- [x] Start.io Android: `preloadRewardedVideo` ao abrir `PlansScreen` + retry automático em `timeout`/`204`, `<provider StartAppFlutterHelper>` no `AndroidManifest.xml`, suporte a `npub1...` em `ADMIN_PUBKEYS` e switch remoto `sdk_test_mode` no Worker + `AdminAdsScreen`
+- [x] Comentários **NIP-22 (`kind: 1111`)** em gaveta no `ReelsScreen`, **duplo toque para curtir** com coração animado (`DoubleTapHeartOverlay`) no `ReelsScreen` e fotos do `PostCard`, e aba **Clipes** (`CreatorClipsGridTab`) no `ProfileScreen` e `UserProfileScreen`
+
+### Etapa 2 — Leitor Mobile Imersivo (Kotatsu/Mihon)
+- [ ] Tela cheia imersiva (`immersiveSticky`), navegação pelos botões de Volume (+/-), pré-carregamento das próximas 3 páginas e manter tela ligada durante leitura/Reels
+
+### Etapa 3 — Offline UX & Compartilhamento Nativo Android (`v0.5.0`)
+- [ ] Faixa de status offline com atalho para Downloads Offline, compartilhamento nativo do Android e release `v0.5.0`

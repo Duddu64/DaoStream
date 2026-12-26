@@ -4,6 +4,7 @@
  */
 
 const HEX64_RE = /^[0-9a-f]{64}$/;
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const VALID_PLACEMENTS = new Set([
   'feed_inline',
   'reader_chapter_end',
@@ -26,13 +27,47 @@ export function isSafeHttpsUrl(raw) {
   }
 }
 
+/**
+ * Decodifica uma chave pública Bech32 (`npub1...`) para hex de 64 caracteres,
+ * permitindo configurar `ADMIN_PUBKEYS` tanto em hex quanto em `npub1...`.
+ */
+export function decodeNpubToHex(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s.startsWith('npub1') || s.length < 12) return null;
+  const dataPart = s.slice(5, -6);
+  const values = [];
+  for (const ch of dataPart) {
+    const idx = BECH32_CHARSET.indexOf(ch);
+    if (idx < 0) return null;
+    values.push(idx);
+  }
+  let acc = 0;
+  let bits = 0;
+  const out = [];
+  for (const v of values) {
+    acc = (acc << 5) | v;
+    bits += 5;
+    while (bits >= 8) {
+      bits -= 8;
+      out.push((acc >> bits) & 0xff);
+    }
+  }
+  if (out.length !== 32) return null;
+  return out.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function parseAdminPubkeys(env = {}) {
   const raw = String(env.ADMIN_PUBKEYS || '').trim();
   if (!raw) return new Set();
   const out = new Set();
   for (const part of raw.split(',')) {
     const pk = part.trim().toLowerCase();
-    if (HEX64_RE.test(pk)) out.add(pk);
+    if (HEX64_RE.test(pk)) {
+      out.add(pk);
+    } else if (pk.startsWith('npub1')) {
+      const decoded = decodeNpubToHex(pk);
+      if (decoded && HEX64_RE.test(decoded)) out.add(decoded);
+    }
   }
   return out;
 }
@@ -51,6 +86,7 @@ export async function loadGatewaySettings(env = {}) {
     affiliate_amazon_tag: String(env.AFFILIATE_AMAZON_TAG || '').trim(),
     ad_frequency_posts: Number(env.AD_FREQUENCY_POSTS || 6),
     sdk_ad_provider: normalizeSdkProvider(env.SDK_AD_PROVIDER || 'none'),
+    sdk_test_mode: String(env.SDK_TEST_MODE || 'false').trim().toLowerCase() === 'true',
     sdk_interstitial_cooldown_min: Number(env.SDK_INTERSTITIAL_COOLDOWN_MIN || 10),
     sdk_chapters_per_interstitial: Number(env.SDK_CHAPTERS_PER_INTERSTITIAL || 3),
     sdk_rewarded_ad_free_minutes: Number(env.SDK_REWARDED_AD_FREE_MINUTES || 120),
@@ -71,6 +107,8 @@ export async function loadGatewaySettings(env = {}) {
           }
         } else if (row.key === 'sdk_ad_provider') {
           settings.sdk_ad_provider = normalizeSdkProvider(row.value);
+        } else if (row.key === 'sdk_test_mode') {
+          settings.sdk_test_mode = String(row.value || '').trim().toLowerCase() === 'true';
         } else if (row.key === 'sdk_interstitial_cooldown_min') {
           const parsed = Number(row.value);
           if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 120) {

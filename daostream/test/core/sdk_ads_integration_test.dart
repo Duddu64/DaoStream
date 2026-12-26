@@ -29,9 +29,11 @@ class _SignedOutAuth extends AuthController {
 
 class _FakeStartIoAdapter implements ISdkAdAdapter {
   int interstitialCalls = 0;
+  int preloadRewardedCalls = 0;
   int rewardedCalls = 0;
   bool interstitialResult = true;
   bool rewardedResult = true;
+  bool? lastConfiguredTestMode;
 
   @override
   SdkAdProviderType get providerType => SdkAdProviderType.startio;
@@ -43,7 +45,9 @@ class _FakeStartIoAdapter implements ISdkAdAdapter {
   bool get isConfigured => true;
 
   @override
-  Future<void> configure({required bool testMode}) async {}
+  Future<void> configure({required bool testMode}) async {
+    lastConfiguredTestMode = testMode;
+  }
 
   @override
   Widget? buildBannerWidget({
@@ -56,6 +60,12 @@ class _FakeStartIoAdapter implements ISdkAdAdapter {
   Future<bool> showInterstitial({required String placementTag}) async {
     interstitialCalls++;
     return interstitialResult;
+  }
+
+  @override
+  Future<bool> preloadRewardedVideo({required String placementTag}) async {
+    preloadRewardedCalls++;
+    return true;
   }
 
   @override

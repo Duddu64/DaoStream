@@ -27,6 +27,7 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
   final _chaptersPerIntController = TextEditingController();
   final _rewardedMinController = TextEditingController();
   SdkAdProviderType _sdkProvider = SdkAdProviderType.none;
+  bool _sdkTestMode = false;
 
   AdminOverviewSnapshot? _overview;
   bool _loading = true;
@@ -73,6 +74,7 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
       _amazonTagController.text = snapshot.affiliateAmazonTag;
       _frequencyController.text = '${snapshot.adFrequencyPosts}';
       _sdkProvider = snapshot.sdkAds.provider;
+      _sdkTestMode = snapshot.sdkAds.testMode;
       _cooldownMinController.text = '${snapshot.sdkAds.interstitialCooldownMin}';
       _chaptersPerIntController.text =
           '${snapshot.sdkAds.chaptersPerInterstitial}';
@@ -107,6 +109,7 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
         affiliateAmazonTag: _amazonTagController.text.trim(),
         adFrequencyPosts: parsedFreq.clamp(3, 30),
         sdkAdProvider: _sdkProvider,
+        sdkTestMode: _sdkTestMode,
         sdkInterstitialCooldownMin: parsedCooldown.clamp(1, 120),
         sdkChaptersPerInterstitial: parsedChaps.clamp(1, 20),
         sdkRewardedAdFreeMinutes: parsedRewarded.clamp(15, 1440),
@@ -394,6 +397,19 @@ class _AdminAdsScreenState extends ConsumerState<AdminAdsScreen> {
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
+                            ),
+                            const SizedBox(height: 6),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Modo de teste Start.io (anúncios fictícios)',
+                              ),
+                              subtitle: const Text(
+                                'Ative apenas para validar o SDK sem gerar cliques inválidos; deixe desativado em produção.',
+                              ),
+                              value: _sdkTestMode,
+                              onChanged: (v) =>
+                                  setState(() => _sdkTestMode = v),
                             ),
                             const SizedBox(height: 12),
                             SizedBox(

@@ -146,6 +146,7 @@ async function handleSession(request, env) {
     affiliate_amazon_tag: settings.affiliate_amazon_tag || null,
     sdk_ads: {
       provider: adsEnabled ? settings.sdk_ad_provider : 'none',
+      test_mode: Boolean(settings.sdk_test_mode),
       interstitial_cooldown_min: settings.sdk_interstitial_cooldown_min,
       chapters_per_interstitial: settings.sdk_chapters_per_interstitial,
       rewarded_ad_free_minutes: settings.sdk_rewarded_ad_free_minutes,
@@ -428,6 +429,19 @@ async function handleAdminSettings(request, env) {
            VALUES ('sdk_ad_provider', ?1, ?2)
            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
         ).bind(provider, nowIso),
+      );
+    }
+  }
+
+  if (body.sdk_test_mode !== undefined) {
+    const enabled = body.sdk_test_mode === true || String(body.sdk_test_mode).toLowerCase() === 'true';
+    if (env.DB) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO gateway_settings (key, value, updated_at)
+           VALUES ('sdk_test_mode', ?1, ?2)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        ).bind(enabled ? 'true' : 'false', nowIso),
       );
     }
   }

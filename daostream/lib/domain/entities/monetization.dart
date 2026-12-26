@@ -133,12 +133,14 @@ enum SdkAdProviderType {
 /// Configuração remota de anúncios SDK vinda do Cloudflare Worker (`/v1/session`).
 class SdkAdsRemoteConfig {
   final SdkAdProviderType provider;
+  final bool testMode;
   final int interstitialCooldownMin;
   final int chaptersPerInterstitial;
   final int rewardedAdFreeMinutes;
 
   const SdkAdsRemoteConfig({
     this.provider = SdkAdProviderType.none,
+    this.testMode = false,
     this.interstitialCooldownMin = 10,
     this.chaptersPerInterstitial = 3,
     this.rewardedAdFreeMinutes = 120,
@@ -153,6 +155,7 @@ class SdkAdsRemoteConfig {
     final rewarded = (json['rewarded_ad_free_minutes'] as num?)?.toInt() ?? 120;
     return SdkAdsRemoteConfig(
       provider: SdkAdProviderType.fromWire(json['provider'] as String?),
+      testMode: json['test_mode'] == true,
       interstitialCooldownMin: cooldown.clamp(1, 120),
       chaptersPerInterstitial: chaps.clamp(1, 20),
       rewardedAdFreeMinutes: rewarded.clamp(15, 1440),
@@ -526,6 +529,9 @@ class AdminOverviewSnapshot {
         provider: SdkAdProviderType.fromWire(
           settings['sdk_ad_provider'] as String?,
         ),
+        testMode:
+            settings['sdk_test_mode'] == true ||
+            settings['sdk_test_mode']?.toString().toLowerCase() == 'true',
         interstitialCooldownMin:
             ((settings['sdk_interstitial_cooldown_min'] as num?)?.toInt() ?? 10)
                 .clamp(1, 120),
