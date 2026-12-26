@@ -175,6 +175,15 @@ class ReaderExtraPreferences {
   /// Multiplicador de velocidade do Auto-Scroll no modo Webtoon (0.5x a 3.0x).
   final double autoScrollSpeed;
 
+  /// Oculta barra de status e navegação do sistema (tela cheia imersiva) quando o HUD fecha.
+  final bool immersiveFullscreen;
+
+  /// Mantém a tela do celular ligada enquanto o leitor estiver aberto.
+  final bool keepScreenOn;
+
+  /// Permite virar páginas/rolar usando os botões físicos de Volume (+/-) no Android.
+  final bool volumeKeysNavigation;
+
   /// Filtros de cor e conforto visual.
   final ReaderColorSettings colorSettings;
 
@@ -183,6 +192,9 @@ class ReaderExtraPreferences {
     this.dataSaver = false,
     this.showPersistentFooter = true,
     this.autoScrollSpeed = 1.0,
+    this.immersiveFullscreen = true,
+    this.keepScreenOn = true,
+    this.volumeKeysNavigation = true,
     this.colorSettings = const ReaderColorSettings(),
   });
 
@@ -191,6 +203,9 @@ class ReaderExtraPreferences {
     bool? dataSaver,
     bool? showPersistentFooter,
     double? autoScrollSpeed,
+    bool? immersiveFullscreen,
+    bool? keepScreenOn,
+    bool? volumeKeysNavigation,
     ReaderColorSettings? colorSettings,
   }) {
     return ReaderExtraPreferences(
@@ -202,6 +217,9 @@ class ReaderExtraPreferences {
         0.5,
         3.0,
       ),
+      immersiveFullscreen: immersiveFullscreen ?? this.immersiveFullscreen,
+      keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+      volumeKeysNavigation: volumeKeysNavigation ?? this.volumeKeysNavigation,
       colorSettings: colorSettings ?? this.colorSettings,
     );
   }
@@ -211,6 +229,9 @@ class ReaderExtraPreferences {
     'dataSaver': dataSaver,
     'showPersistentFooter': showPersistentFooter,
     'autoScrollSpeed': autoScrollSpeed,
+    'immersiveFullscreen': immersiveFullscreen,
+    'keepScreenOn': keepScreenOn,
+    'volumeKeysNavigation': volumeKeysNavigation,
     'colorSettings': colorSettings.toJson(),
   };
 
@@ -223,6 +244,9 @@ class ReaderExtraPreferences {
       dataSaver: json['dataSaver'] == true,
       showPersistentFooter: json['showPersistentFooter'] != false,
       autoScrollSpeed: speed is num ? speed.toDouble().clamp(0.5, 3.0) : 1.0,
+      immersiveFullscreen: json['immersiveFullscreen'] != false,
+      keepScreenOn: json['keepScreenOn'] != false,
+      volumeKeysNavigation: json['volumeKeysNavigation'] != false,
       colorSettings: rawColor is Map<String, dynamic>
           ? ReaderColorSettings.fromJson(rawColor)
           : const ReaderColorSettings(),
@@ -237,6 +261,9 @@ class ReaderExtraPreferences {
           dataSaver == other.dataSaver &&
           showPersistentFooter == other.showPersistentFooter &&
           autoScrollSpeed == other.autoScrollSpeed &&
+          immersiveFullscreen == other.immersiveFullscreen &&
+          keepScreenOn == other.keepScreenOn &&
+          volumeKeysNavigation == other.volumeKeysNavigation &&
           colorSettings == other.colorSettings;
 
   @override
@@ -245,6 +272,9 @@ class ReaderExtraPreferences {
     dataSaver,
     showPersistentFooter,
     autoScrollSpeed,
+    immersiveFullscreen,
+    keepScreenOn,
+    volumeKeysNavigation,
     colorSettings,
   );
 }

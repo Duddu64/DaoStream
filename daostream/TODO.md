@@ -147,7 +147,7 @@
 - [x] Comentários **NIP-22 (`kind: 1111`)** em gaveta no `ReelsScreen`, **duplo toque para curtir** com coração animado (`DoubleTapHeartOverlay`) no `ReelsScreen` e fotos do `PostCard`, e aba **Clipes** (`CreatorClipsGridTab`) no `ProfileScreen` e `UserProfileScreen`
 
 ### Etapa 2 — Leitor Mobile Imersivo (Kotatsu/Mihon)
-- [ ] Tela cheia imersiva (`immersiveSticky`), navegação pelos botões de Volume (+/-), pré-carregamento das próximas 3 páginas e manter tela ligada durante leitura/Reels
+- [x] Tela cheia imersiva (`immersiveSticky`), navegação pelos botões de Volume (+/-) via canal nativo `app.daostream/device`, pré-carregamento deduplicado das próximas 3 páginas e `FLAG_KEEP_SCREEN_ON` durante leitura/Reels
 
 ### Etapa 3 — Offline UX & Compartilhamento Nativo Android (`v0.5.0`)
 - [ ] Faixa de status offline com atalho para Downloads Offline, compartilhamento nativo do Android e release `v0.5.0`

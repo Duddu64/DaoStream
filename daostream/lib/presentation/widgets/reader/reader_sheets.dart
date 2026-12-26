@@ -257,6 +257,42 @@ Future<void> showReaderSettingsSheet({
                   ],
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
+                    title: const Text('Tela cheia imersiva'),
+                    subtitle: const Text(
+                      'Oculta barra de status e navegação quando o HUD recolhe',
+                    ),
+                    value: extra.immersiveFullscreen,
+                    onChanged: (val) {
+                      onExtraChanged(extra.copyWith(immersiveFullscreen: val));
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Manter tela ligada'),
+                    subtitle: const Text(
+                      'Evita desligar a tela automaticamente durante a leitura',
+                    ),
+                    value: extra.keepScreenOn,
+                    onChanged: (val) {
+                      onExtraChanged(extra.copyWith(keepScreenOn: val));
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Botões de Volume (+/-) para virar páginas'),
+                    subtitle: const Text(
+                      'Volume - avança e Volume + volta no celular Android',
+                    ),
+                    value: extra.volumeKeysNavigation,
+                    onChanged: (val) {
+                      onExtraChanged(extra.copyWith(volumeKeysNavigation: val));
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('Barra discreta de página'),
                     subtitle: const Text(
                       'Mostra página/capítulo mesmo com o HUD oculto',

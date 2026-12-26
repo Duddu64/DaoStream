@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
 import '../../data/repositories/video_repository.dart';
+import '../../data/services/device_hardware_service.dart';
 import '../../domain/entities/interaction.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/monetization.dart';
@@ -49,6 +52,7 @@ class ReelsScreen extends ConsumerStatefulWidget {
 
 class _ReelsScreenState extends ConsumerState<ReelsScreen> {
   late final PageController _pageController;
+  late final IDeviceHardwareService _deviceHardware;
   late int _currentPage;
   bool _appliedInitialJump = false;
 
@@ -61,6 +65,9 @@ class _ReelsScreenState extends ConsumerState<ReelsScreen> {
     if (widget.overrideVideos != null) {
       _appliedInitialJump = true;
     }
+    _deviceHardware = ref.read(deviceHardwareServiceProvider);
+    unawaited(_deviceHardware.setKeepScreenOn(true));
+    unawaited(_deviceHardware.setImmersiveFullscreen(true));
   }
 
   int _findInitialIndex(List<VideoPostEntity>? list) {
@@ -74,6 +81,8 @@ class _ReelsScreenState extends ConsumerState<ReelsScreen> {
 
   @override
   void dispose() {
+    unawaited(_deviceHardware.setKeepScreenOn(false));
+    unawaited(_deviceHardware.setImmersiveFullscreen(false));
     _pageController.dispose();
     super.dispose();
   }

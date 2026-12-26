@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -25,6 +27,7 @@ class MainActivity : FlutterActivity() {
         private const val NIP55_CHANNEL = "app.daostream/nip55"
         private const val UPDATER_CHANNEL = "app.daostream/updater"
         private const val NOTIFICATIONS_CHANNEL = "app.daostream/notifications"
+        private const val DEVICE_CHANNEL = "app.daostream/device"
         private const val CHAPTER_NOTIF_CHANNEL_ID = "daostream_chapters"
         private const val NIP55_REQUEST_CODE = 5501
         private const val NOTIF_PERMISSION_REQUEST_CODE = 5502
@@ -32,6 +35,8 @@ class MainActivity : FlutterActivity() {
 
     private var pendingNip55Result: MethodChannel.Result? = null
     private var pendingNotifPermissionResult: MethodChannel.Result? = null
+    private var deviceChannel: MethodChannel? = null
+    private var interceptVolumeKeys: Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -39,6 +44,51 @@ class MainActivity : FlutterActivity() {
         configureNip55Channel(flutterEngine)
         configureUpdaterChannel(flutterEngine)
         configureNotificationsChannel(flutterEngine)
+        configureDeviceChannel(flutterEngine)
+    }
+
+    private fun configureDeviceChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEVICE_CHANNEL,
+        )
+        deviceChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    runOnUiThread {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    result.success(true)
+                }
+
+                "setVolumeKeysNavigation" -> {
+                    interceptVolumeKeys = call.argument<Boolean>("enabled") ?: false
+                    result.success(true)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (interceptVolumeKeys) {
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                deviceChannel?.invokeMethod("onVolumeKey", "down")
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                deviceChannel?.invokeMethod("onVolumeKey", "up")
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun configureNotificationsChannel(flutterEngine: FlutterEngine) {

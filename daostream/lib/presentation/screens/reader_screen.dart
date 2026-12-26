@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/performance/image_memory_tuning.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/chapter_page_resolver.dart';
+import '../../data/services/device_hardware_service.dart';
 import '../../data/services/offline_chapter_storage.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/work.dart';
@@ -99,6 +100,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   Timer? _autoScrollTimer;
   bool _isAutoScrolling = false;
+  late final IDeviceHardwareService _deviceHardware;
+  StreamSubscription<VolumeKeyDirection>? _volumeKeySub;
+  final Set<int> _precachedPageIndices = <int>{};
 
   int get _totalPages => _resolvedPages.length;
   int get _pageViewItemCount =>
@@ -144,6 +148,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _scrollController = ScrollController()..addListener(_onVerticalScroll);
     _zoomController = TransformationController()..addListener(_onZoomChanged);
     _keyboardFocusNode = FocusNode();
+    _deviceHardware = ref.read(deviceHardwareServiceProvider);
+    _syncDeviceModes();
+    _volumeKeySub = _deviceHardware.volumeKeys.listen(_handleVolumeKey);
 
     if (_resolvedPages.isEmpty) {
       final resolver = ref.read(chapterPageResolverProvider);
@@ -156,7 +163,38 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       }
     } else {
       _scheduleInitialVerticalJump();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _preloadUpcomingPages(_currentPage);
+      });
     }
+  }
+
+  void _syncDeviceModes() {
+    unawaited(_deviceHardware.setKeepScreenOn(_extra.keepScreenOn));
+    unawaited(
+      _deviceHardware.setVolumeKeysNavigation(_extra.volumeKeysNavigation),
+    );
+    unawaited(
+      _deviceHardware.setImmersiveFullscreen(
+        !_showChrome && _extra.immersiveFullscreen,
+      ),
+    );
+  }
+
+  void _setShowChrome(bool visible) {
+    if (_showChrome == visible) return;
+    setState(() => _showChrome = visible);
+    unawaited(
+      _deviceHardware.setImmersiveFullscreen(
+        !visible && _extra.immersiveFullscreen,
+      ),
+    );
+  }
+
+  void _handleVolumeKey(VolumeKeyDirection direction) {
+    if (!mounted || !_extra.volumeKeysNavigation || _totalPages == 0) return;
+    _stopAutoScroll();
+    _stepNavigation(goNext: direction == VolumeKeyDirection.down);
   }
 
   void _scheduleInitialVerticalJump() {
@@ -231,6 +269,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   void _updateExtra(ReaderExtraPreferences next) {
     setState(() => _extra = next);
+    _syncDeviceModes();
     unawaited(ref.read(appPreferencesProvider.notifier).setReaderExtra(next));
   }
 
@@ -241,10 +280,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
     if (!_mode.isVertical || _totalPages == 0) return;
 
-    setState(() {
-      _isAutoScrolling = true;
-      _showChrome = false;
-    });
+    setState(() => _isAutoScrolling = true);
+    _setShowChrome(false);
 
     _autoScrollTimer?.cancel();
     _autoScrollTimer = Timer.periodic(const Duration(milliseconds: 32), (_) {
@@ -337,24 +374,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   void _handleTapUp(TapUpDetails details) {
     if (_isAutoScrolling) {
       _stopAutoScroll();
-      setState(() => _showChrome = true);
+      _setShowChrome(true);
       return;
     }
 
     if (_tapZoneMode == ReaderTapZoneMode.disabled) {
-      setState(() => _showChrome = !_showChrome);
+      _setShowChrome(!_showChrome);
       return;
     }
 
     final width = MediaQuery.sizeOf(context).width;
     if (width <= 0) {
-      setState(() => _showChrome = !_showChrome);
+      _setShowChrome(!_showChrome);
       return;
     }
 
     final relX = details.globalPosition.dx / width;
     if (relX >= 0.30 && relX <= 0.70) {
-      setState(() => _showChrome = !_showChrome);
+      _setShowChrome(!_showChrome);
       return;
     }
 
@@ -386,13 +423,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           key == LogicalKeyboardKey.arrowLeft && _mode.isRtl ? true : false;
       _stepNavigation(goNext: goNext);
     } else if (key == LogicalKeyboardKey.keyH) {
-      setState(() => _showChrome = !_showChrome);
+      _setShowChrome(!_showChrome);
     }
   }
 
   @override
   void dispose() {
     _stopAutoScroll();
+    _volumeKeySub?.cancel();
+    unawaited(_deviceHardware.setVolumeKeysNavigation(false));
+    unawaited(_deviceHardware.setKeepScreenOn(false));
+    unawaited(_deviceHardware.setImmersiveFullscreen(false));
     _scrollController.removeListener(_onVerticalScroll);
     _scrollController.dispose();
     _pageController.dispose();
@@ -411,6 +452,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (estimatedPage != _currentPage) {
       setState(() => _currentPage = estimatedPage);
       _persistProgress(estimatedPage, ratio);
+      _preloadUpcomingPages(estimatedPage);
     }
   }
 
@@ -444,9 +486,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       context,
       maxWidthPx: config.maxDecodedImageWidthPx,
     );
-    for (var offset = 1; offset <= 2; offset++) {
+    for (var offset = 1; offset <= 3; offset++) {
       final nextIndex = currentIndex + offset;
       if (nextIndex >= _totalPages) break;
+      if (!_precachedPageIndices.add(nextIndex)) continue;
       final page = _resolvedPages[nextIndex];
       if (page.isLocalFile) {
         final localProvider = buildOfflinePageImageProvider(
