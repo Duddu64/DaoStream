@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
 import '../../data/services/local_file_reader.dart';
+import '../../domain/entities/post.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
@@ -12,15 +13,18 @@ import '../controllers/feed_controller.dart';
 import '../controllers/library_controller.dart';
 
 /// Bottom sheet para publicar um novo post NOSTR (`kind: 1`) com hashtags,
-/// vínculo opcional a uma obra (`a` tag `35001:pubkey:d`) e suporte a spoiler (NIP-36).
+/// vínculo opcional a uma obra (`a` tag `35001:pubkey:d`), citação (`q` tag NIP-18),
+/// enquete interativa (NIP-88) e suporte a spoiler (NIP-36).
 class PostComposerSheet extends ConsumerStatefulWidget {
   final WorkEntity? initialWork;
   final String? initialContent;
+  final PostEntity? quotedPost;
 
   const PostComposerSheet({
     super.key,
     this.initialWork,
     this.initialContent,
+    this.quotedPost,
   });
 
   @override
@@ -34,12 +38,17 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
   final List<LocalImagePayload> _pendingImages = <LocalImagePayload>[];
   final Map<String, UserProfileEntity> _mentionedUsers =
       <String, UserProfileEntity>{};
+  final List<TextEditingController> _pollOptionControllers =
+      <TextEditingController>[];
+  bool _hasPoll = false;
+  int _pollDurationHours = 24;
   WorkEntity? _selectedWork;
   bool _hasSpoiler = false;
   bool _submitting = false;
   String? _uploadStatus;
 
   static const int _maxImages = 4;
+  static const int _maxPollOptions = 4;
   static const _suggestedTags = ['manhua', 'manhwa', 'manga', 'webtoon', 'murim'];
 
   @override
@@ -55,7 +64,36 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
   void dispose() {
     _contentController.dispose();
     _spoilerController.dispose();
+    for (final c in _pollOptionControllers) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _togglePoll() {
+    setState(() {
+      _hasPoll = !_hasPoll;
+      if (_hasPoll && _pollOptionControllers.isEmpty) {
+        _pollOptionControllers.addAll([
+          TextEditingController(),
+          TextEditingController(),
+        ]);
+      }
+    });
+  }
+
+  void _addPollOption() {
+    if (_pollOptionControllers.length >= _maxPollOptions) return;
+    setState(() {
+      _pollOptionControllers.add(TextEditingController());
+    });
+  }
+
+  void _removePollOption(int index) {
+    if (_pollOptionControllers.length <= 2) return;
+    setState(() {
+      _pollOptionControllers.removeAt(index).dispose();
+    });
   }
 
   List<WorkEntity> _collectAvailableWorks() {
@@ -182,7 +220,25 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
 
   Future<void> _publish() async {
     final content = _contentController.text.trim();
-    if (content.isEmpty && _pendingImages.isEmpty) return;
+    final pollOptions = _hasPoll
+        ? _pollOptionControllers
+              .map((c) => c.text.trim())
+              .where((t) => t.isNotEmpty)
+              .toList(growable: false)
+        : const <String>[];
+
+    if (_hasPoll && pollOptions.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Preencha pelo menos 2 opções para publicar a enquete.'),
+        ),
+      );
+      return;
+    }
+
+    if (content.isEmpty && _pendingImages.isEmpty && widget.quotedPost == null) {
+      return;
+    }
 
     final session = await ref.read(authControllerProvider.future);
     if (!mounted) return;
@@ -237,6 +293,12 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
             : null,
         media: uploadedMedia,
         mentionedPubKeys: _mentionedUsers.keys.toList(growable: false),
+        quotedEventId: widget.quotedPost?.id,
+        quotedAuthorPubKey: widget.quotedPost?.authorPubKey,
+        pollOptions: pollOptions,
+        pollEndsAt: pollOptions.length >= 2
+            ? DateTime.now().toUtc().add(Duration(hours: _pollDurationHours))
+            : null,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -267,7 +329,9 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Novo post na rede NOSTR',
+              widget.quotedPost != null
+                  ? 'Citar publicação (NIP-18)'
+                  : 'Novo post na rede NOSTR',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
@@ -276,11 +340,150 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
             TextField(
               controller: _contentController,
               maxLines: 4,
-              decoration: const InputDecoration(
-                hintText:
-                    'Compartilhe o que está lendo, recomendações ou teorias...',
+              decoration: InputDecoration(
+                hintText: widget.quotedPost != null
+                    ? 'Adicione seu comentário sobre este post...'
+                    : _hasPoll
+                    ? 'Faça sua pergunta para a comunidade...'
+                    : 'Compartilhe o que está lendo, recomendações ou teorias...',
               ),
             ),
+            if (widget.quotedPost != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.format_quote_rounded,
+                          size: 16,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Citando ${Nip19Helper.formatShortPubKey(widget.quotedPost!.authorPubKey)}',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.quotedPost!.displayContent,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (_hasPoll) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.38),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.poll_outlined,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Enquete da Comunidade (NIP-88)',
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remover enquete',
+                          icon: const Icon(Icons.close, size: 18),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _submitting ? null : _togglePoll,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    for (var i = 0; i < _pollOptionControllers.length; i++) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _pollOptionControllers[i],
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: 'Opção ${i + 1}',
+                              ),
+                            ),
+                          ),
+                          if (_pollOptionControllers.length > 2)
+                            IconButton(
+                              tooltip: 'Remover opção',
+                              icon: const Icon(Icons.remove_circle_outline, size: 18),
+                              onPressed: _submitting
+                                  ? null
+                                  : () => _removePollOption(i),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Row(
+                      children: [
+                        if (_pollOptionControllers.length < _maxPollOptions)
+                          TextButton.icon(
+                            onPressed: _submitting ? null : _addPollOption,
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Adicionar opção'),
+                          ),
+                        const Spacer(),
+                        for (final hours in const [24, 72, 168])
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: ChoiceChip(
+                              label: Text(
+                                hours == 24
+                                    ? '24h'
+                                    : '${hours ~/ 24}d',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              selected: _pollDurationHours == hours,
+                              onSelected: (_) =>
+                                  setState(() => _pollDurationHours = hours),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_pendingImages.isNotEmpty) ...[
               const SizedBox(height: 10),
               SizedBox(
@@ -365,6 +568,14 @@ class _PostComposerSheetState extends ConsumerState<PostComposerSheet> {
                   onPressed: _submitting ? null : _pickMention,
                   icon: const Icon(Icons.alternate_email, size: 18),
                   label: const Text('Mencionar'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _submitting ? null : _togglePoll,
+                  icon: Icon(
+                    _hasPoll ? Icons.poll_rounded : Icons.poll_outlined,
+                    size: 18,
+                  ),
+                  label: Text(_hasPoll ? 'Enquete ativa' : 'Enquete'),
                 ),
                 if (_selectedWork != null)
                   InputChip(

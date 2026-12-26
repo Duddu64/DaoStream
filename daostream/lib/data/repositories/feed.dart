@@ -3,6 +3,7 @@ import 'package:dart_nostr/dart_nostr.dart';
 import '../../core/nostr/imeta_parser.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/nostr/nostr_parsers.dart';
+import '../../core/routing/daostream_deep_link.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/entities/work.dart';
@@ -168,8 +169,22 @@ class FeedRepository implements IFeedRepository {
     String? spoilerWarning,
     List<MediaAsset> media = const [],
     List<String> mentionedPubKeys = const [],
+    String? quotedEventId,
+    String? quotedAuthorPubKey,
+    List<String> pollOptions = const [],
+    DateTime? pollEndsAt,
   }) async {
-    if (media.isEmpty && mentionedPubKeys.isEmpty) {
+    final normalizedQuoteId = quotedEventId?.trim().toLowerCase();
+    final hasQuote =
+        normalizedQuoteId != null && isValidHex64(normalizedQuoteId);
+    final cleanPollOptions = pollOptions
+        .map((o) => o.trim())
+        .where((o) => o.isNotEmpty)
+        .take(4)
+        .toList(growable: false);
+    final hasPoll = cleanPollOptions.length >= 2;
+
+    if (media.isEmpty && mentionedPubKeys.isEmpty && !hasQuote && !hasPoll) {
       return _nostrDataSource.publishPost(
         content: content,
         signer: signer,
@@ -180,16 +195,23 @@ class FeedRepository implements IFeedRepository {
     }
 
     final trimmed = content.trim();
-    if (trimmed.isEmpty && media.isEmpty) {
+    if (trimmed.isEmpty && media.isEmpty && !hasQuote) {
       throw ArgumentError.value(content, 'content', 'Post não pode ser vazio.');
     }
 
-    // Anexa URLs das mídias ao final do texto para interoperabilidade com outros clientes NOSTR.
+    // Anexa URLs das mídias e referência NIP-27 da citação para interoperabilidade.
     final contentBuffer = StringBuffer(trimmed);
     for (final asset in media) {
       if (asset.url.isNotEmpty && !trimmed.contains(asset.url)) {
         if (contentBuffer.isNotEmpty) contentBuffer.write('\n');
         contentBuffer.write(asset.url);
+      }
+    }
+    if (hasQuote) {
+      final nostrNote = DaoStreamDeepLink.buildPostNostrUri(normalizedQuoteId);
+      if (!trimmed.contains(nostrNote)) {
+        if (contentBuffer.isNotEmpty) contentBuffer.write('\n\n');
+        contentBuffer.write(nostrNote);
       }
     }
 
@@ -207,6 +229,32 @@ class FeedRepository implements IFeedRepository {
       final norm = pk.trim().toLowerCase();
       if (isValidHex64(norm) && seenMentions.add(norm)) {
         tags.add(['p', norm]);
+      }
+    }
+
+    if (hasQuote) {
+      final qAuthor = quotedAuthorPubKey?.trim().toLowerCase();
+      tags.add(<String>[
+        'q',
+        normalizedQuoteId,
+        '',
+        if (qAuthor != null && isValidHex64(qAuthor)) qAuthor,
+      ]);
+      if (qAuthor != null &&
+          isValidHex64(qAuthor) &&
+          seenMentions.add(qAuthor)) {
+        tags.add(['p', qAuthor]);
+      }
+    }
+
+    if (hasPoll) {
+      for (var i = 0; i < cleanPollOptions.length; i++) {
+        tags.add(['option', 'opt$i', cleanPollOptions[i]]);
+      }
+      tags.add(['polltype', 'singlechoice']);
+      if (pollEndsAt != null) {
+        final unixSec = pollEndsAt.toUtc().millisecondsSinceEpoch ~/ 1000;
+        tags.add(['endsAt', '$unixSec']);
       }
     }
 

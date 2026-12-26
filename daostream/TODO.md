@@ -164,6 +164,11 @@
 - [x] Transição contínua entre capítulos (puxar no fim do capítulo Webtoon com indicador visual/háptico + avanço contínuo no fim do capítulo Horizontal/Página Dupla)
 - [x] Menu de ações ao segurar qualquer página (`reader_page_actions_sheet.dart`): **Salvar página na galeria** (`MediaStore` `Pictures/DaoStream` sem permissão extra no Android 10+), **Compartilhar página** via Share Sheet nativo e **Copiar link da obra**
 
+### Etapa 6 — Social 2.0 (Quote-Repost, Enquetes NIP-88 & Sequência de Leitura)
+- [x] **Quote-Repost (NIP-18 `q` tag + `nostr:note1`):** parsing em `PostMapper`, cartão embutido clicável `QuotedPostEmbed` no `PostCard`, botão dedicado **Citar post** e prévia de citação no `PostComposerSheet`
+- [x] **Enquetes da Comunidade (NIP-88 `kind: 1018` / `1068`):** criador de 2–4 opções + duração (`24h`/`3d`/`7d`) no `PostComposerSheet`, card interativo `PollCardWidget` com barras animadas de porcentagem, voto otimista instantâneo e atualização da política `relay/policy/daostream_policy.py`
+- [x] **Sequência de Leitura (*Reading Streak*) & Histórico Cronológico:** `ReadingStreakController` persistido localmente, registro automático a cada capítulo lido em `LibraryController`, mini-calendário de 7 dias + contador de sequência no `ReadingStatsCard` e tela dedicada `ReadingHistoryScreen` acessível pelo Perfil e pela Biblioteca
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

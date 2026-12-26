@@ -39,7 +39,9 @@ ALLOWED_KINDS = {
     16,     # NIP-18 Generic repost
     21,     # NIP-71 Video (horizontal / review)
     22,     # NIP-71 Short video (vertical / Reels)
+    1018,   # NIP-88 Poll response (vote)
     1059,   # NIP-59 Gift Wrap (NIP-17 DMs)
+    1068,   # NIP-88 Poll
     1111,   # NIP-22 Comments
     1984,   # NIP-56 Reports
     1985,   # NIP-32 Labels

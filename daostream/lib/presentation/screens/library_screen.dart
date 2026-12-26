@@ -9,6 +9,7 @@ import '../controllers/offline_download_controller.dart';
 import '../widgets/reading_stats_card.dart';
 import '../widgets/work_card.dart';
 import 'downloads_screen.dart';
+import 'reading_history_screen.dart';
 import 'work_detail_screen.dart';
 
 class LibraryScreen extends ConsumerWidget {
@@ -59,6 +60,17 @@ class LibraryScreen extends ConsumerWidget {
         appBar: AppBar(
           title: const Text('Minha Biblioteca'),
           actions: [
+            IconButton(
+              tooltip: 'Histórico e Sequência de leitura',
+              icon: const Icon(Icons.history_rounded),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ReadingHistoryScreen(),
+                  ),
+                );
+              },
+            ),
             IconButton(
               tooltip: 'Compartilhar lista pública',
               icon: const Icon(Icons.share_outlined),

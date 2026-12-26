@@ -20,6 +20,8 @@ import '../screens/post_thread_screen.dart';
 import '../screens/user_profile_screen.dart';
 import '../screens/work_detail_screen.dart';
 import 'double_tap_heart_overlay.dart';
+import 'poll_and_quote_widgets.dart';
+import 'post_composer_sheet.dart';
 import 'spoiler_shield.dart';
 import 'video_player_card.dart';
 import 'zap_dialog.dart';
@@ -444,6 +446,10 @@ class _PostCardState extends ConsumerState<PostCard> {
               )
             else
               bodyContent,
+            if (post.hasPoll && !post.hasSpoilerWarning)
+              PollCardWidget(post: post),
+            if (post.hasQuote && !post.hasSpoilerWarning)
+              QuotedPostEmbed(quotedEventId: post.quotedEventId!),
             if (post.tags.isNotEmpty) ...[
               const SizedBox(height: 10),
               Wrap(
@@ -506,6 +512,20 @@ class _PostCardState extends ConsumerState<PostCard> {
                       ? _formatCompactCount(repostsCount)
                       : null,
                   onPressed: () => _handleRepost(isReposted),
+                ),
+                const SizedBox(width: 2),
+                _ActionCounterButton(
+                  tooltip: 'Citar post (Quote-Repost)',
+                  icon: Icons.format_quote_rounded,
+                  iconSize: 19,
+                  onPressed: () {
+                    showModalBottomSheet<bool>(
+                      context: context,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      builder: (_) => PostComposerSheet(quotedPost: post),
+                    );
+                  },
                 ),
                 const SizedBox(width: 2),
                 _ActionCounterButton(

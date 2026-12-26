@@ -12,6 +12,7 @@ import '../../domain/entities/reading_list.dart';
 import '../../domain/entities/reading_progress.dart';
 import '../../domain/entities/work.dart';
 import 'auth_controller.dart';
+import 'reading_streak_controller.dart';
 
 final libraryPersistenceProvider = Provider<ICachePersistence>(
   (ref) => createDefaultCachePersistence(fileName: 'daostream_library_v1.json'),
@@ -405,6 +406,11 @@ class LibraryController extends Notifier<LibraryState> {
 
     unawaited(_persistLocalSnapshot());
     _scheduleProgressRelaySync(key, updated, immediate: markChapterRead);
+    ref.read(readingStreakProvider.notifier).recordRead(
+      work: work,
+      chapter: chapter,
+      page: currentPage,
+    );
   }
 
   Future<void> clearLocalLibrary() async {

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/reading_list.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/library_controller.dart';
+import '../controllers/reading_streak_controller.dart';
+import '../screens/reading_history_screen.dart';
 import '../utils/reading_stats.dart';
 import 'post_composer_sheet.dart';
 
@@ -29,7 +31,10 @@ class ReadingStatsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryControllerProvider);
+    final streakState = ref.watch(readingStreakProvider);
     final stats = ReadingStats.fromLibrary(library);
+    final streakDays = streakState.currentStreakDays();
+    final weekDots = streakState.last7DaysActivity();
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
@@ -52,18 +57,89 @@ class ReadingStatsCard extends ConsumerWidget {
                     ),
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Histórico e Sequência',
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ReadingHistoryScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.history_rounded, size: 18),
+                  visualDensity: VisualDensity.compact,
+                ),
                 TextButton.icon(
                   onPressed: () => showShareReadingListSheet(context),
                   icon: const Icon(Icons.share_outlined, size: 16),
                   label: const Text('Compartilhar lista'),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ReadingHistoryScreen(),
+                  ),
+                );
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.local_fire_department_rounded,
+                      size: 18,
+                      color: streakDays > 0
+                          ? Colors.deepOrange
+                          : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      streakDays == 1
+                          ? '1 dia seguido'
+                          : '$streakDays dias seguidos',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final d in weekDots)
+                          Container(
+                            width: 10,
+                            height: 10,
+                            margin: const EdgeInsets.only(left: 4),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: d.active
+                                  ? Colors.deepOrange
+                                  : cs.outlineVariant.withValues(alpha: 0.45),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(

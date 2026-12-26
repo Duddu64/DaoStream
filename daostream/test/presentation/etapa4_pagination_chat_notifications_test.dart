@@ -99,6 +99,10 @@ class _PaginatedFeedRepo implements IFeedRepository {
     String? spoilerWarning,
     List<MediaAsset> media = const [],
     List<String> mentionedPubKeys = const [],
+    String? quotedEventId,
+    String? quotedAuthorPubKey,
+    List<String> pollOptions = const [],
+    DateTime? pollEndsAt,
   }) async {}
 
   @override
@@ -243,6 +247,10 @@ class _FilterCapturingDataSource implements INostrDataSource {
     String? spoilerWarning,
     List<MediaAsset> media = const [],
     List<String> mentionedPubKeys = const [],
+    String? quotedEventId,
+    String? quotedAuthorPubKey,
+    List<String> pollOptions = const [],
+    DateTime? pollEndsAt,
   }) async {}
 }
 
