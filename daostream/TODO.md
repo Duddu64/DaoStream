@@ -173,6 +173,15 @@
 - [x] Adaptador nativo Android **`UnitySdkAdAdapter`** (`unity_ads_plugin` + `UNITY_GAME_ID_ANDROID` via `--dart-define` / GitHub Secret + regras R8 ProGuard + consentimento LGPD/GDPR/CCPA)
 - [x] **`WaterfallSdkAdAdapter`** + modo remoto **`auto`** no Gateway (`cloudflare-worker/src/ads.js`), Painel Admin e `MonetizationController`: pré-carrega ambos os SDKs em paralelo e faz failover automático de Rewarded Video e Interstitial (Start.io → Unity Ads) em caso de `204 No Fill` ou timeout, preservando zero inicialização para Plus/Pro e antes do consentimento LGPD
 
+---
+
+## Roadmap `v0.6.0` — Descoberta, Automação & Portabilidade
+
+### Etapa 1 — Catálogo 2.0 & Descoberta Editorial
+- [x] Motor local privado **`CatalogDiscoveryEngine`** (`catalog_discovery.dart`): recomendações personalizadas baseadas nos gêneros da biblioteca do usuário (peso 3× Favoritos, 2× Lendo/Concluídos, excluindo obras já salvas), ranking **Em Alta** e ordenação **Mais recentes / Em alta / Melhor avaliados (Bayesiana) / A–Z**
+- [x] Filtros combinados no `CatalogController` & `CatalogScreen`: chips rápidos **`PT-BR`** / **`EN`**, modal **Filtros avançados & Ordenação** (Status da obra, Idioma, Ordenação e switch *"Ocultar obras já na biblioteca"*)
+- [x] Seções editoriais **Recomendados para você** e **Em Alta na Comunidade** (`#1`/`#2`/`#3`) em `CustomScrollView` unificado + badges de status da biblioteca (`Lendo`, `Concluído`, `Na lista`), coração de favorito e nota `★` no `WorkCard`
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

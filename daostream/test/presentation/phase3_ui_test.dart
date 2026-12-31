@@ -382,7 +382,7 @@ void main() {
 
     expect(
       find.descendant(
-        of: find.byType(GridView),
+        of: find.byType(SliverGrid),
         matching: find.text('Vagabond'),
       ),
       findsOneWidget,

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/providers/network.dart';
 import '../../domain/entities/work.dart';
+import '../utils/catalog_discovery.dart';
+import 'library_controller.dart';
 import 'preferences_controller.dart';
 
 class CatalogFilterState {
@@ -12,16 +14,22 @@ class CatalogFilterState {
   final WorkType? workType;
   final String? genreSlug;
   final WorkStatus? status;
+  final String? languageCode;
+  final CatalogSortOrder sortOrder;
   final bool includeNsfw;
   final bool curatedOnly;
+  final bool hideInLibrary;
 
   const CatalogFilterState({
     this.query = '',
     this.workType,
     this.genreSlug,
     this.status,
+    this.languageCode,
+    this.sortOrder = CatalogSortOrder.recent,
     this.includeNsfw = false,
     this.curatedOnly = false,
+    this.hideInLibrary = false,
   });
 
   bool get hasActiveFilters =>
@@ -29,7 +37,19 @@ class CatalogFilterState {
       workType != null ||
       genreSlug != null ||
       status != null ||
-      curatedOnly;
+      languageCode != null ||
+      curatedOnly ||
+      hideInLibrary ||
+      sortOrder != CatalogSortOrder.recent;
+
+  int get advancedFilterCount {
+    var count = 0;
+    if (status != null) count++;
+    if (languageCode != null) count++;
+    if (hideInLibrary) count++;
+    if (sortOrder != CatalogSortOrder.recent) count++;
+    return count;
+  }
 
   CatalogFilterState copyWith({
     String? query,
@@ -39,16 +59,25 @@ class CatalogFilterState {
     bool clearGenreSlug = false,
     WorkStatus? status,
     bool clearStatus = false,
+    String? languageCode,
+    bool clearLanguageCode = false,
+    CatalogSortOrder? sortOrder,
     bool? includeNsfw,
     bool? curatedOnly,
+    bool? hideInLibrary,
   }) {
     return CatalogFilterState(
       query: query ?? this.query,
       workType: clearWorkType ? null : (workType ?? this.workType),
       genreSlug: clearGenreSlug ? null : (genreSlug ?? this.genreSlug),
       status: clearStatus ? null : (status ?? this.status),
+      languageCode: clearLanguageCode
+          ? null
+          : (languageCode ?? this.languageCode),
+      sortOrder: sortOrder ?? this.sortOrder,
       includeNsfw: includeNsfw ?? this.includeNsfw,
       curatedOnly: curatedOnly ?? this.curatedOnly,
+      hideInLibrary: hideInLibrary ?? this.hideInLibrary,
     );
   }
 }
@@ -75,6 +104,17 @@ class CatalogFilterNotifier extends Notifier<CatalogFilterState> {
   void setStatus(WorkStatus? status) => state = status == null
       ? state.copyWith(clearStatus: true)
       : state.copyWith(status: status);
+
+  void setLanguageCode(String? lang) =>
+      state = (lang == null || lang.trim().isEmpty)
+      ? state.copyWith(clearLanguageCode: true)
+      : state.copyWith(languageCode: lang.trim().toLowerCase());
+
+  void setSortOrder(CatalogSortOrder order) =>
+      state = state.copyWith(sortOrder: order);
+
+  void setHideInLibrary(bool value) =>
+      state = state.copyWith(hideInLibrary: value);
 
   void setIncludeNsfw(bool value) => state = state.copyWith(includeNsfw: value);
 
@@ -316,15 +356,17 @@ final catalogWorksProvider =
       CatalogWorksNotifier.new,
     );
 
-/// Combina os resultados carregados com os filtros locais instantâneos.
+/// Combina os resultados carregados com os filtros locais instantâneos e ordenação.
 final filteredCatalogWorksProvider =
     Provider.autoDispose<AsyncValue<List<WorkEntity>>>((ref) {
       final worksAsync = ref.watch(catalogWorksProvider);
       final filter = ref.watch(catalogFilterProvider);
+      final library = ref.watch(libraryControllerProvider);
+      final store = ref.watch(localEventStoreProvider);
 
       return worksAsync.whenData((works) {
         final q = filter.query.trim().toLowerCase();
-        return works
+        final filtered = works
             .where((work) {
               if (!filter.includeNsfw &&
                   work.contentRating == ContentRating.nsfw) {
@@ -332,6 +374,10 @@ final filteredCatalogWorksProvider =
               }
               if (filter.curatedOnly &&
                   !DaoStreamCurators.isOfficialCurator(work.creatorPubKey)) {
+                return false;
+              }
+              if (filter.hideInLibrary &&
+                  CatalogDiscoveryEngine.isWorkInLibrary(work, library)) {
                 return false;
               }
               if (filter.workType != null && work.workType != filter.workType) {
@@ -343,6 +389,19 @@ final filteredCatalogWorksProvider =
               if (filter.genreSlug != null &&
                   !work.genres.any((g) => g.id == filter.genreSlug)) {
                 return false;
+              }
+              if (filter.languageCode != null) {
+                final langs = store
+                    .getChaptersForWork(work.coordinate)
+                    .map((c) => c.language)
+                    .toSet();
+                if (!CatalogDiscoveryEngine.matchesLanguageFilter(
+                  work: work,
+                  languageFilterKey: filter.languageCode!,
+                  availableChapterLanguages: langs,
+                )) {
+                  return false;
+                }
               }
               if (q.isNotEmpty) {
                 final haystack = [
@@ -359,5 +418,53 @@ final filteredCatalogWorksProvider =
               return true;
             })
             .toList(growable: false);
+
+        return CatalogDiscoveryEngine.sortWorks(
+          works: filtered,
+          order: filter.sortOrder,
+          ratingLookup: (w) => store.getWorkRatingSummary(w.coordinate),
+          chapterCountLookup: (w) =>
+              store.getChaptersForWork(w.coordinate).length,
+        );
       });
+    });
+
+/// Seções editoriais do Explorar ("Recomendados para você" e "Em Alta")
+/// calculadas 100% localmente respeitando o filtro NSFW.
+final catalogDiscoverySectionsProvider = Provider.autoDispose<
+    ({
+      PersonalizedRecommendations recommendations,
+      List<WorkEntity> trending,
+    })>((ref) {
+      final works = ref.watch(catalogWorksProvider).value ?? const <WorkEntity>[];
+      final includeNsfw = ref.watch(
+        catalogFilterProvider.select((f) => f.includeNsfw),
+      );
+      final library = ref.watch(libraryControllerProvider);
+      final store = ref.watch(localEventStoreProvider);
+
+      final visible = includeNsfw
+          ? works
+          : works
+                .where((w) => w.contentRating != ContentRating.nsfw)
+                .toList(growable: false);
+      if (visible.isEmpty) {
+        return (
+          recommendations: const PersonalizedRecommendations(),
+          trending: const <WorkEntity>[],
+        );
+      }
+
+      final recommendations = CatalogDiscoveryEngine.buildRecommendations(
+        works: visible,
+        library: library,
+        ratingLookup: (w) => store.getWorkRatingSummary(w.coordinate),
+      );
+      final trending = CatalogDiscoveryEngine.buildTrendingSection(
+        works: visible,
+        ratingLookup: (w) => store.getWorkRatingSummary(w.coordinate),
+        chapterCountLookup: (w) =>
+            store.getChaptersForWork(w.coordinate).length,
+      );
+      return (recommendations: recommendations, trending: trending);
     });

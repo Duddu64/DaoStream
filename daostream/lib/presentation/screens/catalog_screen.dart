@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/providers/network.dart';
 import '../../domain/entities/genre_taxonomy.dart';
 import '../../domain/entities/work.dart';
 import '../controllers/catalog_controller.dart';
 import '../controllers/library_controller.dart';
+import '../utils/catalog_discovery.dart';
 import '../widgets/native_ad_card.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/work_card.dart';
@@ -97,12 +99,54 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     }
   }
 
+  void _openWork(WorkEntity work) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => WorkDetailScreen(work: work)),
+    );
+  }
+
+  Future<void> _openAdvancedFiltersSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const _AdvancedCatalogFiltersSheet(),
+    );
+  }
+
+  Widget _buildWorkCard(
+    WorkEntity work, {
+    required LibraryState library,
+    required ({double average, int count}) rating,
+    bool enableHero = true,
+    int? rankNumber,
+  }) {
+    final badge = CatalogDiscoveryEngine.resolveLibraryBadge(work, library);
+    return WorkCard(
+      key: ValueKey(
+        enableHero ? work.canonicalKey : 'strip_${rankNumber ?? 0}_${work.canonicalKey}',
+      ),
+      work: work,
+      badgeText: badge.progressText,
+      libraryStatusLabel: badge.statusLabel,
+      libraryStatusColor: badge.statusColor,
+      isFavorite: badge.isFavorite,
+      ratingScore: rating.count > 0 ? rating.average : null,
+      rankNumber: rankNumber,
+      enableHero: enableHero,
+      onTap: () => _openWork(work),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(catalogFilterProvider);
     final worksAsync = ref.watch(filteredCatalogWorksProvider);
+    final discovery = ref.watch(catalogDiscoverySectionsProvider);
     final library = ref.watch(libraryControllerProvider);
+    final store = ref.watch(localEventStoreProvider);
     final genres = GenreTaxonomy.allCanonicalGenres();
+    final advCount = filter.advancedFilterCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -116,6 +160,15 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
               },
               child: const Text('Limpar filtros'),
             ),
+          IconButton(
+            tooltip: 'Filtros avançados e ordenação',
+            icon: Badge(
+              isLabelVisible: advCount > 0,
+              label: Text('$advCount'),
+              child: const Icon(Icons.tune_rounded),
+            ),
+            onPressed: _openAdvancedFiltersSheet,
+          ),
           IconButton(
             tooltip: 'Sincronizar catálogo',
             icon: const Icon(Icons.refresh),
@@ -201,6 +254,22 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                       .setCuratedOnly(selected),
                 ),
                 const SizedBox(width: 6),
+                FilterChip(
+                  label: const Text('PT-BR'),
+                  selected: filter.languageCode == 'pt-br',
+                  onSelected: (sel) => ref
+                      .read(catalogFilterProvider.notifier)
+                      .setLanguageCode(sel ? 'pt-br' : null),
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  label: const Text('EN'),
+                  selected: filter.languageCode == 'en',
+                  onSelected: (sel) => ref
+                      .read(catalogFilterProvider.notifier)
+                      .setLanguageCode(sel ? 'en' : null),
+                ),
+                const SizedBox(width: 6),
                 ChoiceChip(
                   label: const Text('Todos'),
                   selected: filter.workType == null,
@@ -242,7 +311,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
               },
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           const CatalogBannerAdSlot(),
           Expanded(
             child: worksAsync.when(
@@ -297,6 +366,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                   );
                 }
 
+                final showDiscoveryStrips = !filter.hasActiveFilters;
+                final showTrendingStrip =
+                    showDiscoveryStrips && discovery.trending.length >= 3;
+
                 return LayoutBuilder(
                   builder: (context, constraints) {
                     // Grade densa estilo Instagram Explore (3 colunas mobile, 4 tablet, 6 desktop)
@@ -305,15 +378,97 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                         : constraints.maxWidth >= 640
                         ? 4
                         : 3;
+
                     return RefreshIndicator(
                       onRefresh: () =>
                           ref.read(catalogWorksProvider.notifier).refresh(),
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: GridView.builder(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.all(6),
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        slivers: [
+                          if (showDiscoveryStrips &&
+                              discovery.recommendations.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: _DiscoveryStrip(
+                                icon: Icons.auto_awesome_rounded,
+                                title: 'Recomendados para você',
+                                subtitle:
+                                    'Porque você lê ${discovery.recommendations.basedOnGenres.join(' • ')}',
+                                itemCount:
+                                    discovery.recommendations.works.length,
+                                itemBuilder: (_, idx) {
+                                  final w =
+                                      discovery.recommendations.works[idx];
+                                  return _buildWorkCard(
+                                    w,
+                                    library: library,
+                                    rating: store.getWorkRatingSummary(
+                                      w.coordinate,
+                                    ),
+                                    enableHero: false,
+                                  );
+                                },
+                              ),
+                            ),
+                          if (showTrendingStrip)
+                            SliverToBoxAdapter(
+                              child: _DiscoveryStrip(
+                                icon: Icons.local_fire_department_rounded,
+                                iconColor: Colors.deepOrange,
+                                title: 'Em Alta na Comunidade',
+                                subtitle:
+                                    'Destaques por avaliações, capítulos e atividade',
+                                itemCount: discovery.trending.length,
+                                itemBuilder: (_, idx) {
+                                  final w = discovery.trending[idx];
+                                  return _buildWorkCard(
+                                    w,
+                                    library: library,
+                                    rating: store.getWorkRatingSummary(
+                                      w.coordinate,
+                                    ),
+                                    enableHero: false,
+                                    rankNumber: idx < 3 ? idx + 1 : null,
+                                  );
+                                },
+                              ),
+                            ),
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      filter.hasActiveFilters
+                                          ? 'Resultados (${works.length})'
+                                          : 'Catálogo Completo (${works.length})',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                  ),
+                                  ActionChip(
+                                    avatar: const Icon(
+                                      Icons.sort_rounded,
+                                      size: 15,
+                                    ),
+                                    label: Text(
+                                      filter.sortOrder.label,
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _openAdvancedFiltersSheet,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(6, 4, 6, 84),
+                            sliver: SliverGrid(
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: crossAxisCount,
@@ -321,39 +476,33 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                                     crossAxisSpacing: 6,
                                     childAspectRatio: 0.68,
                                   ),
-                              itemCount: works.length,
-                              itemBuilder: (context, index) {
-                                final work = works[index];
-                                final progress = library.progressFor(
-                                  work.coordinate,
-                                );
-                                return WorkCard(
-                                  key: ValueKey(work.canonicalKey),
-                                  work: work,
-                                  badgeText:
-                                      progress?.lastChapterNumber != null
-                                      ? 'Cap. ${progress!.lastChapterNumber}'
-                                      : null,
-                                  onTap: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            WorkDetailScreen(work: work),
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  final work = works[index];
+                                  return _buildWorkCard(
+                                    work,
+                                    library: library,
+                                    rating: store.getWorkRatingSummary(
+                                      work.coordinate,
+                                    ),
+                                  );
+                                },
+                                childCount: works.length,
+                              ),
                             ),
                           ),
                           if (_loadingMore)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8),
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -366,6 +515,213 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DiscoveryStrip extends StatelessWidget {
+  final IconData icon;
+  final Color? iconColor;
+  final String title;
+  final String subtitle;
+  final int itemCount;
+  final Widget Function(BuildContext, int) itemBuilder;
+
+  const _DiscoveryStrip({
+    required this.icon,
+    this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: iconColor ?? cs.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 192,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              itemCount: itemCount,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (ctx, idx) => SizedBox(
+                width: 128,
+                child: itemBuilder(ctx, idx),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdvancedCatalogFiltersSheet extends ConsumerWidget {
+  const _AdvancedCatalogFiltersSheet();
+
+  String _statusLabel(WorkStatus status) {
+    return switch (status) {
+      WorkStatus.ongoing => 'Em andamento',
+      WorkStatus.completed => 'Concluído',
+      WorkStatus.hiatus => 'Hiato',
+      WorkStatus.cancelled => 'Cancelado',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filter = ref.watch(catalogFilterProvider);
+    final notifier = ref.read(catalogFilterProvider.notifier);
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Filtros avançados & Ordenação',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (filter.hasActiveFilters)
+                  TextButton(
+                    onPressed: notifier.clearAll,
+                    child: const Text('Resetar'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('Ordenar por', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final order in CatalogSortOrder.values)
+                  ChoiceChip(
+                    label: Text(order.label),
+                    selected: filter.sortOrder == order,
+                    onSelected: (_) => notifier.setSortOrder(order),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text('Idioma disponível', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Todos'),
+                  selected: filter.languageCode == null,
+                  onSelected: (_) => notifier.setLanguageCode(null),
+                ),
+                ChoiceChip(
+                  label: const Text('Português (PT-BR)'),
+                  selected: filter.languageCode == 'pt-br',
+                  onSelected: (_) => notifier.setLanguageCode('pt-br'),
+                ),
+                ChoiceChip(
+                  label: const Text('Inglês (EN)'),
+                  selected: filter.languageCode == 'en',
+                  onSelected: (_) => notifier.setLanguageCode('en'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text('Status da publicação', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Qualquer'),
+                  selected: filter.status == null,
+                  onSelected: (_) => notifier.setStatus(null),
+                ),
+                for (final st in WorkStatus.values)
+                  ChoiceChip(
+                    label: Text(_statusLabel(st)),
+                    selected: filter.status == st,
+                    onSelected: (_) => notifier.setStatus(st),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ocultar obras que já tenho na biblioteca'),
+              subtitle: const Text(
+                'Ideal para descobrir títulos novos sem repetir o que você já lê',
+              ),
+              value: filter.hideInLibrary,
+              onChanged: notifier.setHideInLibrary,
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Aplicar filtros'),
+              ),
+            ),
+          ],
+        ),
+      ),
       ),
     );
   }
