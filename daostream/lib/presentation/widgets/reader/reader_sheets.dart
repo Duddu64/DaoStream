@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../domain/entities/chapter.dart';
 import '../../../l10n/l10n.dart';
+import '../../controllers/page_bookmarks_controller.dart';
 import '../../screens/reader_screen.dart';
 import '../../theme/reader_settings.dart';
 import '../../utils/chapter_grouping.dart';
@@ -334,6 +335,28 @@ Future<void> showReaderSettingsSheet({
                       );
                     }).toList(),
                   ),
+                  if (!mode.isVertical) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Escala da página',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: ReaderScaleMode.values.map((s) {
+                        return ChoiceChip(
+                          label: Text(s.label),
+                          selected: extra.scaleMode == s,
+                          onSelected: (_) {
+                            onExtraChanged(extra.copyWith(scaleMode: s));
+                            setModalState(() {});
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -509,5 +532,91 @@ Future<void> showReaderSettingsSheet({
         );
       },
     ),
+  );
+}
+
+Future<void> showReaderBookmarksSheet({
+  required BuildContext context,
+  required List<PageBookmark> bookmarks,
+  required ValueChanged<PageBookmark> onSelectBookmark,
+  required ValueChanged<PageBookmark> onRemoveBookmark,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      return SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * 0.55,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  'Páginas marcadas (${bookmarks.length})',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (bookmarks.isEmpty)
+                const Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Nenhuma página marcada nesta obra ainda. Toque no ícone de marcador no topo do leitor para salvar cenas favoritas.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                    itemCount: bookmarks.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (_, idx) {
+                      final bm = bookmarks[idx];
+                      return Card(
+                        child: ListTile(
+                          dense: true,
+                          leading: const Icon(
+                            Icons.bookmark_rounded,
+                            color: Colors.amber,
+                          ),
+                          title: Text(
+                            'Cap. ${bm.chapterNumberRaw} • Página ${bm.pageIndex + 1}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: bm.note.isNotEmpty ? Text(bm.note) : null,
+                          trailing: IconButton(
+                            tooltip: 'Remover marcador',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              onRemoveBookmark(bm);
+                            },
+                          ),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            onSelectBookmark(bm);
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }

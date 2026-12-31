@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/services/offline_chapter_storage.dart';
 import '../../l10n/l10n.dart';
+import '../controllers/chapter_updates_controller.dart';
 import '../controllers/offline_download_controller.dart';
+import '../controllers/preferences_controller.dart';
 import '../utils/chapter_grouping.dart';
 import 'reader_screen.dart';
 
@@ -104,8 +106,32 @@ class DownloadsScreen extends ConsumerWidget {
                       'Espaço usado: ${_formatDiskSize(downloads.totalDownloadedBytes)}'
                       '${downloads.activeJobsCount > 0 ? ' • ${downloads.activeJobsCount} na fila' : ''}',
                     ),
+                    trailing: IconButton(
+                      tooltip: 'Verificar novos capítulos agora',
+                      icon: const Icon(Icons.sync_rounded),
+                      onPressed: () async {
+                        final count = await ref
+                            .read(chapterUpdatesControllerProvider.notifier)
+                            .checkForNewChapters(notify: false);
+                        if (!context.mounted) return;
+                        final alerts = ref
+                            .read(chapterUpdatesControllerProvider)
+                            .alerts;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              alerts.isNotEmpty
+                                  ? '${alerts.length} obra(s) com capítulos novos verificadas.'
+                                  : 'Biblioteca em dia ($count atualização).',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                _DownloadAutomationCard(),
                 if (activeJobs.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text(
@@ -295,6 +321,70 @@ class _OfflineWorkGroupCard extends ConsumerWidget {
                 );
               },
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DownloadAutomationCard extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(appPreferencesProvider);
+    final ctrl = ref.read(appPreferencesProvider.notifier);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Card(
+      child: ExpansionTile(
+        leading: Icon(Icons.auto_mode_rounded, color: cs.primary),
+        title: Text(
+          'Automação de Downloads',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Text(
+          prefs.autoDownloadNewChapters
+              ? (prefs.autoDownloadWifiOnly
+                    ? 'Auto-download ativo (somente Wi-Fi)'
+                    : 'Auto-download ativo (qualquer rede)')
+              : 'Desativado • configure auto-download e limpeza',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: cs.onSurfaceVariant,
+          ),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Baixar novos capítulos automaticamente'),
+            subtitle: const Text(
+              'Enfileira lançamentos das obras em Lendo e Favoritos ao sincronizar',
+            ),
+            value: prefs.autoDownloadNewChapters,
+            onChanged: ctrl.setAutoDownloadNewChapters,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Somente no Wi-Fi'),
+            subtitle: const Text(
+              'Evita consumir dados móveis durante o auto-download',
+            ),
+            value: prefs.autoDownloadWifiOnly,
+            onChanged: prefs.autoDownloadNewChapters
+                ? ctrl.setAutoDownloadWifiOnly
+                : null,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Apagar capítulo baixado após ler'),
+            subtitle: const Text(
+              'Libera espaço automaticamente ao chegar à última página',
+            ),
+            value: prefs.autoDeleteReadDownloads,
+            onChanged: ctrl.setAutoDeleteReadDownloads,
+          ),
         ],
       ),
     );

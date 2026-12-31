@@ -73,6 +73,9 @@ class _FakeDeviceHardwareService implements IDeviceHardwareService {
   Future<bool> checkIsOnline() async => true;
 
   @override
+  Future<bool> checkIsOnWifi() async => true;
+
+  @override
   void dispose() {
     controller.close();
   }

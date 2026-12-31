@@ -21,6 +21,9 @@ class AppPreferencesData {
   final bool ageVerified18Plus;
   final Set<String> mutedWords;
   final String videoAutoplayMode; // 'wifi' | 'always' | 'off'
+  final bool autoDownloadNewChapters;
+  final bool autoDownloadWifiOnly;
+  final bool autoDeleteReadDownloads;
   final DaoThemeConfig themeConfig;
   final ReaderExtraPreferences readerExtra;
 
@@ -39,6 +42,9 @@ class AppPreferencesData {
     this.ageVerified18Plus = false,
     this.mutedWords = const <String>{},
     this.videoAutoplayMode = 'wifi',
+    this.autoDownloadNewChapters = false,
+    this.autoDownloadWifiOnly = true,
+    this.autoDeleteReadDownloads = false,
     this.themeConfig = const DaoThemeConfig(),
     this.readerExtra = const ReaderExtraPreferences(),
   });
@@ -63,6 +69,9 @@ class AppPreferencesData {
     bool? ageVerified18Plus,
     Set<String>? mutedWords,
     String? videoAutoplayMode,
+    bool? autoDownloadNewChapters,
+    bool? autoDownloadWifiOnly,
+    bool? autoDeleteReadDownloads,
     DaoThemeConfig? themeConfig,
     ReaderExtraPreferences? readerExtra,
   }) {
@@ -97,13 +106,18 @@ class AppPreferencesData {
             )
           : this.mutedWords,
       videoAutoplayMode: videoAutoplayMode ?? this.videoAutoplayMode,
+      autoDownloadNewChapters:
+          autoDownloadNewChapters ?? this.autoDownloadNewChapters,
+      autoDownloadWifiOnly: autoDownloadWifiOnly ?? this.autoDownloadWifiOnly,
+      autoDeleteReadDownloads:
+          autoDeleteReadDownloads ?? this.autoDeleteReadDownloads,
       themeConfig: nextThemeConfig,
       readerExtra: readerExtra ?? this.readerExtra,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'v': 7,
+    'v': 8,
     'themeModeName': themeModeName,
     'includeNsfw': includeNsfw,
     'readerAmoledBackground': readerAmoledBackground,
@@ -120,6 +134,9 @@ class AppPreferencesData {
     'ageVerified18Plus': ageVerified18Plus,
     if (mutedWords.isNotEmpty) 'mutedWords': mutedWords.toList(growable: false),
     'videoAutoplayMode': videoAutoplayMode,
+    'autoDownloadNewChapters': autoDownloadNewChapters,
+    'autoDownloadWifiOnly': autoDownloadWifiOnly,
+    'autoDeleteReadDownloads': autoDeleteReadDownloads,
     'themeConfig': themeConfig.toJson(),
     'readerExtra': readerExtra.toJson(),
   };
@@ -194,6 +211,9 @@ class AppPreferencesData {
       ageVerified18Plus: json['ageVerified18Plus'] == true,
       mutedWords: parsedMutedWords,
       videoAutoplayMode: videoAutoplay,
+      autoDownloadNewChapters: json['autoDownloadNewChapters'] == true,
+      autoDownloadWifiOnly: json['autoDownloadWifiOnly'] != false,
+      autoDeleteReadDownloads: json['autoDeleteReadDownloads'] == true,
       themeConfig: parsedTheme,
       readerExtra: parsedExtra,
     );
@@ -220,6 +240,9 @@ class AppPreferencesData {
           ageVerified18Plus == other.ageVerified18Plus &&
           _setEquals(mutedWords, other.mutedWords) &&
           videoAutoplayMode == other.videoAutoplayMode &&
+          autoDownloadNewChapters == other.autoDownloadNewChapters &&
+          autoDownloadWifiOnly == other.autoDownloadWifiOnly &&
+          autoDeleteReadDownloads == other.autoDeleteReadDownloads &&
           themeConfig == other.themeConfig &&
           readerExtra == other.readerExtra;
 
@@ -239,6 +262,9 @@ class AppPreferencesData {
     ageVerified18Plus,
     Object.hashAllUnordered(mutedWords),
     videoAutoplayMode,
+    autoDownloadNewChapters,
+    autoDownloadWifiOnly,
+    autoDeleteReadDownloads,
     themeConfig,
     readerExtra,
   );

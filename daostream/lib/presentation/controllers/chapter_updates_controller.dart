@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_kinds.dart';
 import '../../core/providers/network.dart';
+import '../../data/services/device_hardware_service.dart';
 import '../../data/services/local_notification_service.dart';
 import '../../domain/entities/chapter.dart';
 import '../../domain/entities/reading_list.dart';
 import '../../domain/entities/work.dart';
 import '../utils/chapter_grouping.dart';
 import 'library_controller.dart';
+import 'offline_download_controller.dart';
 import 'preferences_controller.dart';
 
 /// Alerta de novo capítulo detectado para uma obra salva na biblioteca do usuário.
@@ -230,9 +232,8 @@ class ChapterUpdatesController extends Notifier<ChapterUpdatesState> {
       );
 
       var notified = 0;
-      final allowNotify =
-          notify &&
-          ref.read(appPreferencesProvider).chapterNotificationsEnabled;
+      final prefs = ref.read(appPreferencesProvider);
+      final allowNotify = notify && prefs.chapterNotificationsEnabled;
       if (allowNotify) {
         final notifService = ref.read(localNotificationServiceProvider);
         for (final alert in alerts) {
@@ -249,6 +250,38 @@ class ChapterUpdatesController extends Notifier<ChapterUpdatesState> {
             workCoordinate: alert.work.coordinate.toTagValue(),
           );
           if (ok) notified++;
+        }
+      }
+
+      // Automação estilo Mihon: baixa automaticamente novos capítulos de obras
+      // em "Lendo" ou "Favoritos" respeitando a preferência "Apenas no Wi-Fi".
+      if (prefs.autoDownloadNewChapters && alerts.isNotEmpty) {
+        final canDownload =
+            !prefs.autoDownloadWifiOnly ||
+            await ref.read(deviceHardwareServiceProvider).checkIsOnWifi();
+        if (canDownload) {
+          final downloadState = ref.read(offlineDownloadControllerProvider);
+          final downloadCtrl = ref.read(
+            offlineDownloadControllerProvider.notifier,
+          );
+          for (final alert in alerts) {
+            final isReadingOrFav =
+                library.categoryOf(alert.work.coordinate) ==
+                    ReadingListCategory.reading ||
+                library.isFavorite(alert.work.coordinate);
+            if (!isReadingOrFav) continue;
+            final chapterKey = alert.latestChapter.coordinate.toTagValue();
+            if (downloadState.isDownloaded(chapterKey) ||
+                downloadState.jobFor(chapterKey)?.isActive == true) {
+              continue;
+            }
+            unawaited(
+              downloadCtrl.enqueueChapter(
+                work: alert.work,
+                chapter: alert.latestChapter,
+              ),
+            );
+          }
         }
       }
       return notified;

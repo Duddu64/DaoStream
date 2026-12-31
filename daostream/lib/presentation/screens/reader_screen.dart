@@ -14,6 +14,7 @@ import '../../domain/entities/work.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/monetization_controller.dart';
 import '../controllers/offline_download_controller.dart';
+import '../controllers/page_bookmarks_controller.dart';
 import '../controllers/preferences_controller.dart';
 import '../theme/reader_settings.dart';
 import '../utils/chapter_grouping.dart';
@@ -113,6 +114,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   double _pullNextProgress = 0.0;
   bool _pullNextArmed = false;
   bool _didTriggerPullNext = false;
+  bool _didAutoDeleteReadDownload = false;
+
+  BoxFit get _pageBoxFit => switch (_extra.scaleMode) {
+    ReaderScaleMode.fitScreen => BoxFit.contain,
+    ReaderScaleMode.fitWidth => BoxFit.fitWidth,
+    ReaderScaleMode.fitHeight => BoxFit.fitHeight,
+    ReaderScaleMode.stretch => BoxFit.cover,
+  };
 
   int get _totalPages => _resolvedPages.length;
   int get _pageViewItemCount =>
@@ -229,10 +238,70 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     });
   }
 
+  Future<void> _toggleCurrentPageBookmark([int? explicitIndex]) async {
+    final idx = explicitIndex ?? _currentPage;
+    if (idx < 0 || idx >= _resolvedPages.length) return;
+    final asset = _resolvedPages[idx];
+    final added = await ref
+        .read(pageBookmarksProvider.notifier)
+        .toggleBookmark(
+          work: widget.work,
+          chapter: widget.chapter,
+          pageIndex: idx,
+          imageUrl: asset.url,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          added
+              ? 'Página ${idx + 1} marcada nos favoritos!'
+              : 'Marcador da página ${idx + 1} removido.',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _openBookmarksListSheet() {
+    _stopAutoScroll();
+    final workKey = widget.work.coordinate.toTagValue();
+    final bookmarks = ref.read(pageBookmarksProvider).forWork(workKey);
+    showReaderBookmarksSheet(
+      context: context,
+      bookmarks: bookmarks,
+      onSelectBookmark: (bm) {
+        if (bm.chapterCoordinate == widget.chapter.coordinate) {
+          _jumpToPage(bm.pageIndex);
+          return;
+        }
+        ChapterEntity? target;
+        for (final ch in widget.allChapters) {
+          if (ch.coordinate == bm.chapterCoordinate) {
+            target = ch;
+            break;
+          }
+        }
+        if (target != null) {
+          _openChapter(target, initialPage: bm.pageIndex);
+        }
+      },
+      onRemoveBookmark: (bm) {
+        unawaited(
+          ref.read(pageBookmarksProvider.notifier).removeBookmark(bm.id),
+        );
+      },
+    );
+  }
+
   void _openPageActions(int pageIndex) {
     if (pageIndex < 0 || pageIndex >= _resolvedPages.length) return;
     _stopAutoScroll();
     unawaited(HapticFeedback.selectionClick());
+    final chapterKey = widget.chapter.coordinate.toTagValue();
+    final isBookmarked = ref
+        .read(pageBookmarksProvider)
+        .isBookmarked(chapterKey, pageIndex);
     unawaited(
       showReaderPageActionsSheet(
         context: context,
@@ -242,6 +311,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         pageAsset: _resolvedPages[pageIndex],
         pageNumber: pageIndex + 1,
         onOpenComments: _openChapterCommentsSheet,
+        isPageBookmarked: isBookmarked,
+        onToggleBookmark: () => unawaited(_toggleCurrentPageBookmark(pageIndex)),
+        onOpenBookmarksList: _openBookmarksListSheet,
       ),
     );
   }
@@ -555,6 +627,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       scrollRatio: ratio,
       markChapterRead: reachedEnd,
     );
+
+    if (reachedEnd &&
+        !_didAutoDeleteReadDownload &&
+        ref.read(appPreferencesProvider).autoDeleteReadDownloads) {
+      final chapterKey = widget.chapter.coordinate.toTagValue();
+      if (ref.read(offlineDownloadControllerProvider).isDownloaded(chapterKey)) {
+        _didAutoDeleteReadDownload = true;
+        unawaited(
+          ref
+              .read(offlineDownloadControllerProvider.notifier)
+              .deleteDownloadedChapter(chapterKey),
+        );
+      }
+    }
   }
 
   void _preloadUpcomingPages(int currentIndex) {
@@ -751,6 +837,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       widget.chapter,
     );
     final colorMatrix = _extra.colorSettings.buildColorMatrix();
+    final bookmarksState = ref.watch(pageBookmarksProvider);
+    final chapterKey = widget.chapter.coordinate.toTagValue();
+    final isCurrentPageBookmarked =
+        _totalPages > 0 &&
+        bookmarksState.isBookmarked(chapterKey, _currentPage);
+    final workBookmarksCount = bookmarksState
+        .forWork(widget.work.coordinate.toTagValue())
+        .length;
 
     Widget readerContent;
     if (_isResolvingPages) {
@@ -978,6 +1072,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   currentChapter: widget.chapter,
                   translations: translations,
                   hasChaptersList: widget.allChapters.length > 1,
+                  isCurrentPageBookmarked: isCurrentPageBookmarked,
+                  workBookmarksCount: workBookmarksCount,
+                  onTogglePageBookmark: _totalPages > 0
+                      ? () => unawaited(_toggleCurrentPageBookmark())
+                      : null,
+                  onOpenBookmarksList: _openBookmarksListSheet,
                   onOpenChaptersList: _openChaptersListSheet,
                   onSelectTranslation: (alt) {
                     if (alt.coordinate == widget.chapter.coordinate) return;
@@ -1176,7 +1276,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 child: ReaderPageImage(
                   asset: _resolvedPages[index],
                   pageNumber: index + 1,
-                  fit: BoxFit.contain,
+                  fit: _pageBoxFit,
                 ),
               ),
             ),
@@ -1226,7 +1326,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               child: ReaderPageImage(
                 asset: _resolvedPages[firstIndex],
                 pageNumber: firstIndex + 1,
-                fit: BoxFit.contain,
+                fit: _pageBoxFit,
               ),
             ),
           ),
@@ -1240,7 +1340,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     child: ReaderPageImage(
                       asset: _resolvedPages[secondIndex],
                       pageNumber: secondIndex + 1,
-                      fit: BoxFit.contain,
+                      fit: _pageBoxFit,
                     ),
                   ),
                 ),

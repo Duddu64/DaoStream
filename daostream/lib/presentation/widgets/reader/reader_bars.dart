@@ -12,6 +12,10 @@ class ReaderTopBar extends StatelessWidget {
   final ChapterEntity currentChapter;
   final List<ChapterEntity> translations;
   final bool hasChaptersList;
+  final bool isCurrentPageBookmarked;
+  final int workBookmarksCount;
+  final VoidCallback? onTogglePageBookmark;
+  final VoidCallback? onOpenBookmarksList;
   final VoidCallback onOpenChaptersList;
   final ValueChanged<ChapterEntity> onSelectTranslation;
   final VoidCallback onBack;
@@ -25,6 +29,10 @@ class ReaderTopBar extends StatelessWidget {
     required this.currentChapter,
     required this.translations,
     required this.hasChaptersList,
+    this.isCurrentPageBookmarked = false,
+    this.workBookmarksCount = 0,
+    this.onTogglePageBookmark,
+    this.onOpenBookmarksList,
     required this.onOpenChaptersList,
     required this.onSelectTranslation,
     required this.onBack,
@@ -128,6 +136,26 @@ class ReaderTopBar extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
+              if (onTogglePageBookmark != null)
+                IconButton(
+                  tooltip: isCurrentPageBookmarked
+                      ? 'Remover marcador desta página'
+                      : 'Favoritar página atual',
+                  icon: Badge(
+                    isLabelVisible:
+                        workBookmarksCount > 0 && !isCurrentPageBookmarked,
+                    label: Text('$workBookmarksCount'),
+                    child: Icon(
+                      isCurrentPageBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      color: isCurrentPageBookmarked
+                          ? Colors.amberAccent
+                          : Colors.white,
+                    ),
+                  ),
+                  onPressed: onTogglePageBookmark,
                 ),
               if (hasChaptersList)
                 IconButton(

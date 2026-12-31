@@ -71,6 +71,9 @@ class _SpyHardwareService implements IDeviceHardwareService {
   Future<bool> checkIsOnline() async => isOnlineValue;
 
   @override
+  Future<bool> checkIsOnWifi() async => isOnlineValue;
+
+  @override
   void dispose() {
     _vol.close();
   }

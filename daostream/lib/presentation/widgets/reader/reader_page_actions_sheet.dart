@@ -21,6 +21,9 @@ Future<void> showReaderPageActionsSheet({
   required MediaAsset pageAsset,
   required int pageNumber,
   required VoidCallback onOpenComments,
+  bool isPageBookmarked = false,
+  VoidCallback? onToggleBookmark,
+  VoidCallback? onOpenBookmarksList,
 }) async {
   final daoWorkLink = DaoStreamDeepLink.buildWorkUri(work.coordinate);
   final candidates = ref
@@ -53,6 +56,35 @@ Future<void> showReaderPageActionsSheet({
                 ),
               ),
               const SizedBox(height: 10),
+              if (onToggleBookmark != null)
+                ListTile(
+                  leading: Icon(
+                    isPageBookmarked
+                        ? Icons.bookmark_remove_outlined
+                        : Icons.bookmark_add_outlined,
+                  ),
+                  title: Text(
+                    isPageBookmarked
+                        ? 'Remover marcador desta página'
+                        : 'Favoritar esta página',
+                  ),
+                  subtitle: const Text(
+                    'Salva a cena para revisitar rapidamente',
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    onToggleBookmark();
+                  },
+                ),
+              if (onOpenBookmarksList != null)
+                ListTile(
+                  leading: const Icon(Icons.bookmarks_outlined),
+                  title: const Text('Ver páginas marcadas da obra'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    onOpenBookmarksList();
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.download_for_offline_outlined),
                 title: const Text('Salvar página na galeria'),

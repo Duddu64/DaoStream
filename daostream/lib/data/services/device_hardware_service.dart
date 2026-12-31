@@ -46,6 +46,9 @@ abstract interface class IDeviceHardwareService {
   /// Verifica se o dispositivo possui conectividade de rede ativa.
   Future<bool> checkIsOnline();
 
+  /// Verifica se o dispositivo está conectado via Wi-Fi (para auto-download).
+  Future<bool> checkIsOnWifi();
+
   void dispose();
 }
 
@@ -220,6 +223,17 @@ class DeviceHardwareService implements IDeviceHardwareService {
     if (!_isAndroid) return true;
     try {
       final result = await _channel.invokeMethod<bool>('isOnline');
+      return result ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  @override
+  Future<bool> checkIsOnWifi() async {
+    if (!_isAndroid) return true;
+    try {
+      final result = await _channel.invokeMethod<bool>('isOnWifi');
       return result ?? true;
     } catch (_) {
       return true;

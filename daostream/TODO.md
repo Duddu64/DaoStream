@@ -182,6 +182,11 @@
 - [x] Filtros combinados no `CatalogController` & `CatalogScreen`: chips rápidos **`PT-BR`** / **`EN`**, modal **Filtros avançados & Ordenação** (Status da obra, Idioma, Ordenação e switch *"Ocultar obras já na biblioteca"*)
 - [x] Seções editoriais **Recomendados para você** e **Em Alta na Comunidade** (`#1`/`#2`/`#3`) em `CustomScrollView` unificado + badges de status da biblioteca (`Lendo`, `Concluído`, `Na lista`), coração de favorito e nota `★` no `WorkCard`
 
+### Etapa 2 — Leitor & Downloads 2.0 (Automação Mihon + Marcadores + Escala)
+- [x] **Automação de Downloads:** detecção nativa Android de Wi-Fi (`isOnWifi` em `MainActivity.kt`), auto-download de novos capítulos em `ChapterUpdatesController` para obras em *Lendo/Favoritos* respeitando *Somente no Wi-Fi*, auto-limpeza de capítulos offline concluídos no `ReaderScreen` e cartão **Automação de Downloads** + botão *Verificar novos capítulos* na `DownloadsScreen`
+- [x] **Marcadores de Páginas Favoritas (*Page Bookmarks*):** `PageBookmarksController` persistido localmente, botão de marcador na `ReaderTopBar` com contador, opções no menu de toque longo da página e gaveta `showReaderBookmarksSheet` com salto imediato para a cena salva
+- [x] **Ajuste de Escala (`ReaderScaleMode`):** seletor *Ajustar à tela / Largura / Altura / Preencher* em `showReaderSettingsSheet` aplicado aos modos horizontal e página dupla
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

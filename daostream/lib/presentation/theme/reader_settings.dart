@@ -162,6 +162,24 @@ class ReaderColorSettings {
       Object.hash(brightness, contrast, grayscale, invertColors, sepia);
 }
 
+/// Modo de ajuste de escala das páginas no Leitor Mobile Pro.
+enum ReaderScaleMode {
+  fitScreen('Ajustar à tela'),
+  fitWidth('Ajustar à largura'),
+  fitHeight('Ajustar à altura'),
+  stretch('Preencher');
+
+  final String label;
+  const ReaderScaleMode(this.label);
+
+  static ReaderScaleMode fromName(String? raw) {
+    for (final value in ReaderScaleMode.values) {
+      if (value.name == raw) return value;
+    }
+    return ReaderScaleMode.fitScreen;
+  }
+}
+
 /// Trava de orientação da tela exclusiva do Leitor Mobile Pro.
 enum ReaderOrientationMode {
   auto('Automático'),
@@ -210,6 +228,9 @@ class ReaderExtraPreferences {
   /// Habilita transição contínua ao puxar no fim do capítulo para o próximo.
   final bool pullToNextChapter;
 
+  /// Ajuste de escala das páginas nos modos horizontais e página dupla.
+  final ReaderScaleMode scaleMode;
+
   /// Filtros de cor e conforto visual.
   final ReaderColorSettings colorSettings;
 
@@ -224,6 +245,7 @@ class ReaderExtraPreferences {
     this.orientationMode = ReaderOrientationMode.auto,
     this.brightnessEdgeGesture = true,
     this.pullToNextChapter = true,
+    this.scaleMode = ReaderScaleMode.fitScreen,
     this.colorSettings = const ReaderColorSettings(),
   });
 
@@ -238,6 +260,7 @@ class ReaderExtraPreferences {
     ReaderOrientationMode? orientationMode,
     bool? brightnessEdgeGesture,
     bool? pullToNextChapter,
+    ReaderScaleMode? scaleMode,
     ReaderColorSettings? colorSettings,
   }) {
     return ReaderExtraPreferences(
@@ -256,6 +279,7 @@ class ReaderExtraPreferences {
       brightnessEdgeGesture:
           brightnessEdgeGesture ?? this.brightnessEdgeGesture,
       pullToNextChapter: pullToNextChapter ?? this.pullToNextChapter,
+      scaleMode: scaleMode ?? this.scaleMode,
       colorSettings: colorSettings ?? this.colorSettings,
     );
   }
@@ -271,6 +295,7 @@ class ReaderExtraPreferences {
     'orientationMode': orientationMode.name,
     'brightnessEdgeGesture': brightnessEdgeGesture,
     'pullToNextChapter': pullToNextChapter,
+    'scaleMode': scaleMode.name,
     'colorSettings': colorSettings.toJson(),
   };
 
@@ -291,6 +316,7 @@ class ReaderExtraPreferences {
       ),
       brightnessEdgeGesture: json['brightnessEdgeGesture'] != false,
       pullToNextChapter: json['pullToNextChapter'] != false,
+      scaleMode: ReaderScaleMode.fromName(json['scaleMode'] as String?),
       colorSettings: rawColor is Map<String, dynamic>
           ? ReaderColorSettings.fromJson(rawColor)
           : const ReaderColorSettings(),
@@ -311,6 +337,7 @@ class ReaderExtraPreferences {
           orientationMode == other.orientationMode &&
           brightnessEdgeGesture == other.brightnessEdgeGesture &&
           pullToNextChapter == other.pullToNextChapter &&
+          scaleMode == other.scaleMode &&
           colorSettings == other.colorSettings;
 
   @override
@@ -325,6 +352,7 @@ class ReaderExtraPreferences {
     orientationMode,
     brightnessEdgeGesture,
     pullToNextChapter,
+    scaleMode,
     colorSettings,
   );
 }

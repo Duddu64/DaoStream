@@ -129,6 +129,15 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
     return _update(state.copyWith(videoAutoplayMode: mode));
   }
 
+  Future<void> setAutoDownloadNewChapters(bool enabled) =>
+      _update(state.copyWith(autoDownloadNewChapters: enabled));
+
+  Future<void> setAutoDownloadWifiOnly(bool wifiOnly) =>
+      _update(state.copyWith(autoDownloadWifiOnly: wifiOnly));
+
+  Future<void> setAutoDeleteReadDownloads(bool enabled) =>
+      _update(state.copyWith(autoDeleteReadDownloads: enabled));
+
   Future<void> _update(AppPreferencesData next) async {
     if (next == state) return;
     state = next;

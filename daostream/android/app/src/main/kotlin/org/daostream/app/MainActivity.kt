@@ -250,6 +250,23 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "isOnWifi" -> {
+                    try {
+                        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                        val onWifi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val network = cm.activeNetwork
+                            val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                        } else {
+                            @Suppress("DEPRECATION")
+                            cm.activeNetworkInfo?.type == ConnectivityManager.TYPE_WIFI
+                        }
+                        result.success(onWifi)
+                    } catch (_: Exception) {
+                        result.success(true)
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
