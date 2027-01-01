@@ -138,231 +138,314 @@ class ProfileScreen extends ConsumerWidget {
         return DefaultTabController(
           length: 5,
           child: Scaffold(
-            appBar: AppBar(
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      displayName,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (profile?.nip05Verified == true) ...[
-                    const SizedBox(width: 5),
-                    Icon(Icons.verified, size: 17, color: cs.primary),
-                  ],
-                ],
-              ),
-              actions: [
-                IconButton(
-                  tooltip: 'Meu QR Code',
-                  icon: const Icon(Icons.qr_code_2_rounded),
-                  onPressed: () => showProfileQrSheet(
-                    context,
-                    ref,
-                    pubKeyHex: pubKeyHex,
-                    displayName: displayName,
-                    pictureUrl: profile?.pictureUrl,
-                    isOwnProfile: true,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Buscar usuários',
-                  icon: const Icon(Icons.person_search_outlined),
-                  onPressed: () => showUserSearchSheet(context),
-                ),
-                IconButton(
-                  tooltip: 'Theme Factory',
-                  icon: Icon(icons.themeFactory),
-                  onPressed: () => _openThemeFactory(context),
-                ),
-                IconButton(
-                  tooltip: 'Configurações',
-                  icon: Icon(icons.settings),
-                  onPressed: () => _openSettings(context),
-                ),
-              ],
-            ),
             body: NestedScrollView(
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
                 SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            _GradientAvatarRing(
-                              radius: 38,
-                              primary: cs.primary,
-                              secondary: cs.secondary,
-                              imageUrl: profile?.pictureUrl,
-                              fallbackLetter: displayName.isNotEmpty
-                                  ? displayName.characters.first.toUpperCase()
-                                  : 'D',
-                            ),
-                            const SizedBox(width: 18),
-                            Expanded(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                                children: [
-                                  _StatCounter(
-                                    count: works.length,
-                                    label: 'Obras',
-                                  ),
-                                  _StatCounter(
-                                    count: followState.followedPubKeys.length,
-                                    label: 'Seguindo',
-                                  ),
-                                  _StatCounter(
-                                    count: uniqueSavedWorks.length,
-                                    label: 'Biblioteca',
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              displayName,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (isSupporter)
-                              Container(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          SizedBox(
+                            height: 155,
+                            width: double.infinity,
+                            child:
+                                profile?.bannerUrl != null &&
+                                    profile!.bannerUrl!.isNotEmpty
+                                ? Image.network(
+                                    profile.bannerUrl!,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 1080,
+                                    errorBuilder: (_, _, _) =>
+                                        _ProfileBannerPlaceholder(cs: cs),
+                                  )
+                                : _ProfileBannerPlaceholder(cs: cs),
+                          ),
+                          Positioned(
+                            top: 0,
+                            right: 0,
+                            left: 0,
+                            child: SafeArea(
+                              bottom: false,
+                              child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [cs.primary, cs.secondary],
-                                  ),
-                                  borderRadius: BorderRadius.circular(12),
+                                  horizontal: 12,
+                                  vertical: 8,
                                 ),
                                 child: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.end,
                                   children: [
-                                    const Icon(
-                                      Icons.workspace_premium_rounded,
-                                      size: 13,
-                                      color: Colors.white,
+                                    _BannerIconButton(
+                                      tooltip: 'Meu QR Code',
+                                      icon: Icons.qr_code_2_rounded,
+                                      onPressed: () => showProfileQrSheet(
+                                        context,
+                                        ref,
+                                        pubKeyHex: pubKeyHex,
+                                        displayName: displayName,
+                                        pictureUrl: profile?.pictureUrl,
+                                        isOwnProfile: true,
+                                      ),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Apoiador ${entitlement.tier.name.toUpperCase()}',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                    const SizedBox(width: 8),
+                                    _BannerIconButton(
+                                      tooltip: 'Buscar usuários',
+                                      icon: Icons.person_search_outlined,
+                                      onPressed: () =>
+                                          showUserSearchSheet(context),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _BannerIconButton(
+                                      tooltip: 'Theme Factory',
+                                      icon: icons.themeFactory,
+                                      onPressed: () =>
+                                          _openThemeFactory(context),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _BannerIconButton(
+                                      tooltip: 'Configurações',
+                                      icon: icons.settings,
+                                      onPressed: () => _openSettings(context),
                                     ),
                                   ],
                                 ),
                               ),
-                          ],
-                        ),
-                        if (profile?.nip05 != null &&
-                            profile!.nip05!.trim().isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            profile.nip05!.trim(),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.secondary,
-                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
-                        if (profile?.about != null &&
-                            profile!.about!.trim().isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            profile.about!.trim(),
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: npub));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('npub copiado!')),
-                            );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest.withValues(
-                                alpha: 0.65,
+                          Positioned(
+                            left: 16,
+                            bottom: -40,
+                            child: GestureDetector(
+                              onTap: () => _openEditProfile(context, profile),
+                              child: _GradientAvatarRing(
+                                radius: 38,
+                                primary: cs.primary,
+                                secondary: cs.secondary,
+                                imageUrl: profile?.pictureUrl,
+                                fallbackLetter: displayName.isNotEmpty
+                                    ? displayName.characters.first.toUpperCase()
+                                    : 'D',
                               ),
-                              borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                          ),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Icon(
-                                  Icons.key_outlined,
-                                  size: 13,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  shortNpub,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    color: cs.onSurfaceVariant,
+                                const SizedBox(width: 96),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _openThemeFactory(context),
+                                    icon: Icon(icons.themeFactory, size: 17),
+                                    label: const Text(
+                                      'Theme Factory',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.copy,
-                                  size: 12,
-                                  color: cs.onSurfaceVariant,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () =>
+                                        _openEditProfile(context, profile),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      'Editar perfil',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.tonal(
-                                onPressed: () =>
-                                    _openEditProfile(context, profile),
-                                child: const Text('Editar perfil'),
-                              ),
+                            const SizedBox(height: 16),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  displayName,
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (profile?.nip05Verified == true)
+                                  Icon(
+                                    Icons.verified,
+                                    size: 18,
+                                    color: cs.primary,
+                                  ),
+                                if (isSupporter)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [cs.primary, cs.secondary],
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.workspace_premium_rounded,
+                                          size: 13,
+                                          color: Colors.white,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Apoiador ${entitlement.tier.name.toUpperCase()}',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => _openThemeFactory(context),
-                                icon: Icon(icons.themeFactory, size: 17),
-                                label: const Text('Theme Factory'),
-                              ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (profile?.nip05 != null &&
+                                    profile!.nip05!.trim().isNotEmpty)
+                                  Text(
+                                    profile.nip05!.trim(),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: cs.secondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: npub),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('npub copiado!'),
+                                      ),
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerHighest
+                                          .withValues(alpha: 0.65),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: cs.outlineVariant.withValues(
+                                          alpha: 0.4,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          shortNpub,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                fontFamily: 'monospace',
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Icon(
+                                          Icons.copy,
+                                          size: 12,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
+                            if (profile?.about != null &&
+                                profile!.about!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                profile.about!.trim(),
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                            ],
+                            if (profile?.lud16 != null &&
+                                profile!.lud16!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.bolt,
+                                    size: 15,
+                                    color: cs.primary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      profile.lud16!.trim(),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _StatCounter(
+                                    count: followState.followedPubKeys.length,
+                                    label: 'Seguindo',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _StatCounter(
+                                    count: uniqueSavedWorks.length,
+                                    label: 'Biblioteca',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _StatCounter(
+                                    count: works.length,
+                                    label: 'Obras',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            const ReadingStatsCard(),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        const ReadingStatsCard(),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
                 SliverPersistentHeader(
@@ -620,6 +703,54 @@ class _GradientAvatarRing extends StatelessWidget {
   }
 }
 
+class _ProfileBannerPlaceholder extends StatelessWidget {
+  final ColorScheme cs;
+
+  const _ProfileBannerPlaceholder({required this.cs});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            cs.primaryContainer.withValues(alpha: 0.75),
+            cs.secondaryContainer.withValues(alpha: 0.65),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BannerIconButton extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  const _BannerIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.55),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        tooltip: tooltip,
+        icon: Icon(icon, color: Colors.white, size: 20),
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
+
 class _StatCounter extends StatelessWidget {
   final int count;
   final String label;
@@ -629,23 +760,35 @@ class _StatCounter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '$count',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
+    final cs = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.5),
         ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$count',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

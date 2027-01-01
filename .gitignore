@@ -1,0 +1,8 @@
+﻿# IDE / Editor
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+
