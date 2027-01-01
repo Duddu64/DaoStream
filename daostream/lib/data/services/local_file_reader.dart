@@ -162,3 +162,8 @@ Future<LocalImagePayload> readLocalImageFile(
   String filePath, {
   int maxBytes = 15 * 1024 * 1024,
 }) => impl.readLocalImageFile(filePath, maxBytes: maxBytes);
+
+Future<String> readLocalTextFile(
+  String filePath, {
+  int maxBytes = 10 * 1024 * 1024,
+}) => impl.readLocalTextFile(filePath, maxBytes: maxBytes);

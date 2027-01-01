@@ -487,6 +487,57 @@ class LibraryController extends Notifier<LibraryState> {
     }
   }
 
+  /// Restaura listas e progresso a partir de um backup `.json` (modo mesclar ou substituir).
+  Future<void> restoreFromBackup(
+    LibrarySnapshotData incoming, {
+    bool replace = false,
+  }) async {
+    if (replace) {
+      state = state.copyWith(
+        worksByCategory: _freezeWorkMap(incoming.worksByCategory),
+        progressByWorkKey: Map<String, ReadingProgressEntity>.unmodifiable(
+          incoming.progressByWorkKey,
+        ),
+        isHydrated: true,
+      );
+      await _persistLocalSnapshot();
+      return;
+    }
+
+    final mergedLists = <ReadingListCategory, List<WorkEntity>>{
+      for (final entry in state.worksByCategory.entries)
+        entry.key: List<WorkEntity>.of(entry.value),
+    };
+    for (final entry in incoming.worksByCategory.entries) {
+      final bucket = mergedLists.putIfAbsent(entry.key, () => <WorkEntity>[]);
+      for (final work in entry.value) {
+        if (!bucket.any((w) => w.coordinate == work.coordinate)) {
+          bucket.add(work);
+        }
+      }
+    }
+
+    final mergedProgress = Map<String, ReadingProgressEntity>.of(
+      state.progressByWorkKey,
+    );
+    for (final entry in incoming.progressByWorkKey.entries) {
+      final existing = mergedProgress[entry.key];
+      if (existing == null ||
+          entry.value.updatedAt.isAfter(existing.updatedAt)) {
+        mergedProgress[entry.key] = entry.value;
+      }
+    }
+
+    state = state.copyWith(
+      worksByCategory: _freezeWorkMap(mergedLists),
+      progressByWorkKey: Map<String, ReadingProgressEntity>.unmodifiable(
+        mergedProgress,
+      ),
+      isHydrated: true,
+    );
+    await _persistLocalSnapshot();
+  }
+
   Future<void> _persistLocalSnapshot() {
     return ref.read(libraryLocalStoreProvider).save(
       LibrarySnapshotData(

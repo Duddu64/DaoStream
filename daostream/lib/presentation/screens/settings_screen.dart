@@ -19,6 +19,7 @@ import '../controllers/preferences_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../controllers/update_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/backup_portability_card.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/relay_manager_sheet.dart';
 import '../widgets/report_content_sheet.dart';
@@ -713,6 +714,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              const BackupPortabilityCard(),
               const SizedBox(height: 16),
               _AppUpdatesCard(repoName: config.updateGithubRepo),
               const SizedBox(height: 16),

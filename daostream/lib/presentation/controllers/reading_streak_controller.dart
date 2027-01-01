@@ -309,6 +309,41 @@ class ReadingStreakController extends Notifier<ReadingStreakState> {
     await _persist();
   }
 
+  /// Restaura sequência de dias e histórico cronológico a partir de um backup `.json`.
+  Future<void> restoreFromBackup({
+    required Set<String> activeDays,
+    required List<ReadingHistoryEntry> entries,
+    bool replace = false,
+  }) async {
+    final nextDays = replace
+        ? Set<String>.of(activeDays)
+        : <String>{...state.activeDays, ...activeDays};
+
+    final byKey = <String, ReadingHistoryEntry>{};
+    if (!replace) {
+      for (final e in state.entries) {
+        byKey[e.dedupeKey] = e;
+      }
+    }
+    for (final e in entries) {
+      final existing = byKey[e.dedupeKey];
+      if (existing == null || e.timestamp.isAfter(existing.timestamp)) {
+        byKey[e.dedupeKey] = e;
+      }
+    }
+    final sorted = byKey.values.toList(growable: false)
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    state = ReadingStreakState(
+      activeDays: Set<String>.unmodifiable(nextDays),
+      entries: List<ReadingHistoryEntry>.unmodifiable(
+        sorted.take(_maxHistoryEntries),
+      ),
+      isHydrated: true,
+    );
+    await _persist();
+  }
+
   Future<void> _persist() async {
     final payload = jsonEncode(<String, dynamic>{
       'v': 1,

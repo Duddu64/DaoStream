@@ -138,6 +138,39 @@ class AppPreferencesController extends Notifier<AppPreferencesData> {
   Future<void> setAutoDeleteReadDownloads(bool enabled) =>
       _update(state.copyWith(autoDeleteReadDownloads: enabled));
 
+  /// Restaura preferências (tema Theme Factory, leitor, downloads e palavras silenciadas)
+  /// a partir de um backup `.json`. Em modo mesclar (`replace = false`), une palavras
+  /// silenciadas e preserva aceite legal já realizado.
+  Future<void> restoreFromBackup(
+    AppPreferencesData incoming, {
+    bool replace = false,
+  }) {
+    if (replace) {
+      final keptLegalVersion =
+          incoming.acceptedLegalVersion ?? state.acceptedLegalVersion;
+      final keptLegalAt = incoming.acceptedLegalAt ?? state.acceptedLegalAt;
+      return _update(
+        incoming.copyWith(
+          acceptedLegalVersion: keptLegalVersion,
+          acceptedLegalAt: keptLegalAt,
+        ),
+      );
+    }
+
+    final mergedMuted = <String>{...state.mutedWords, ...incoming.mutedWords};
+    final keptLegalVersion =
+        state.acceptedLegalVersion ?? incoming.acceptedLegalVersion;
+    final keptLegalAt = state.acceptedLegalAt ?? incoming.acceptedLegalAt;
+    return _update(
+      incoming.copyWith(
+        mutedWords: mergedMuted,
+        acceptedLegalVersion: keptLegalVersion,
+        acceptedLegalAt: keptLegalAt,
+        ageVerified18Plus: state.ageVerified18Plus || incoming.ageVerified18Plus,
+      ),
+    );
+  }
+
   Future<void> _update(AppPreferencesData next) async {
     if (next == state) return;
     state = next;

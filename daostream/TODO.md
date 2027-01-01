@@ -192,6 +192,11 @@
 - [x] **Badge de DMs não lidas:** `DmReadTimestampsNotifier` + `unreadDirectMessagesCountProvider` exibindo contador no ícone de Mensagens do `FeedScreen` e em cada conversa da `MessagesScreen`, zerando automaticamente ao abrir ou responder o chat
 - [x] **Chat NIP-17 Rico:** envio direto de **foto via Blossom** e seletor **Recomendar obra** (`daostream://work/naddr1...`) na `ConversationChatScreen` + bolhas ricas (`_RichDmBubbleContent`) com prévia/zoom de imagens HTTPS e **Work Card** clicável abrindo a `WorkDetailScreen`
 
+### Etapa 4 — Backup Completo & Portabilidade (`.json` estilo Mihon) + `v0.6.0+7`
+- [x] **Motor `DaoStreamBackupService` (`daostream.backup.v1`):** exporta e valida em JSON legível Biblioteca & Progresso, Sequência & Histórico de leitura, Marcadores de Página, Theme Factory, Palavras Silenciadas e Preferências do Leitor/Downloads — **sem nunca incluir chave privada (`nsec`)**
+- [x] **Restauração segura (`Mesclar` vs `Substituir`):** métodos `restoreFromBackup` em `LibraryController`, `ReadingStreakController`, `PageBookmarksController` e `AppPreferencesController` preservando o progresso mais recente e aceite LGPD no modo Mesclar
+- [x] **UI `BackupPortabilityCard` em `SettingsScreen`:** contadores ao vivo, exportação `.json` multiplataforma (`FilePicker.saveFile` + Share/Clipboard fallback), importação por arquivo ou colagem de JSON com modal de prévia/confirmação e bump da versão para **`v0.6.0+7`**
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

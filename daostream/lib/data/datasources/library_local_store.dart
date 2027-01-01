@@ -36,55 +36,59 @@ class LibraryLocalStore {
       if (raw == null || raw.trim().isEmpty) return const LibrarySnapshotData();
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return const LibrarySnapshotData();
-
-      final worksByCategory = <ReadingListCategory, List<WorkEntity>>{};
-      final rawLists = decoded['lists'];
-      if (rawLists is Map) {
-        for (final entry in rawLists.entries) {
-          final cat = _categoryByName(entry.key.toString());
-          if (cat == null || entry.value is! List) continue;
-          final works = <WorkEntity>[];
-          for (final item in entry.value as List) {
-            if (item is Map<String, dynamic>) {
-              final work = _workFromJson(item);
-              if (work != null &&
-                  !works.any((w) => w.coordinate == work.coordinate)) {
-                works.add(work);
-              }
-            }
-          }
-          if (works.isNotEmpty) {
-            worksByCategory[cat] = List.unmodifiable(works);
-          }
-        }
-      }
-
-      final progressByWorkKey = <String, ReadingProgressEntity>{};
-      final rawProgress = decoded['progress'];
-      if (rawProgress is Map) {
-        for (final entry in rawProgress.entries) {
-          if (entry.value is! Map<String, dynamic>) continue;
-          final progress = ReadingProgressEntity.tryFromPayloadJson(
-            entry.value as Map<String, dynamic>,
-          );
-          if (progress != null) {
-            progressByWorkKey[progress.workCoordinate.toTagValue()] = progress;
-          }
-        }
-      }
-
-      return LibrarySnapshotData(
-        worksByCategory: Map.unmodifiable(worksByCategory),
-        progressByWorkKey: Map.unmodifiable(progressByWorkKey),
-      );
+      return snapshotFromJson(decoded);
     } catch (_) {
       return const LibrarySnapshotData();
     }
   }
 
-  Future<void> save(LibrarySnapshotData snapshot) async {
-    try {
-      final payload = <String, dynamic>{
+  /// Desserializa um mapa JSON de listas + progresso da biblioteca.
+  static LibrarySnapshotData snapshotFromJson(Map<String, dynamic> decoded) {
+    final worksByCategory = <ReadingListCategory, List<WorkEntity>>{};
+    final rawLists = decoded['lists'];
+    if (rawLists is Map) {
+      for (final entry in rawLists.entries) {
+        final cat = _categoryByName(entry.key.toString());
+        if (cat == null || entry.value is! List) continue;
+        final works = <WorkEntity>[];
+        for (final item in entry.value as List) {
+          if (item is Map<String, dynamic>) {
+            final work = _workFromJson(item);
+            if (work != null &&
+                !works.any((w) => w.coordinate == work.coordinate)) {
+              works.add(work);
+            }
+          }
+        }
+        if (works.isNotEmpty) {
+          worksByCategory[cat] = List.unmodifiable(works);
+        }
+      }
+    }
+
+    final progressByWorkKey = <String, ReadingProgressEntity>{};
+    final rawProgress = decoded['progress'];
+    if (rawProgress is Map) {
+      for (final entry in rawProgress.entries) {
+        if (entry.value is! Map<String, dynamic>) continue;
+        final progress = ReadingProgressEntity.tryFromPayloadJson(
+          entry.value as Map<String, dynamic>,
+        );
+        if (progress != null) {
+          progressByWorkKey[progress.workCoordinate.toTagValue()] = progress;
+        }
+      }
+    }
+
+    return LibrarySnapshotData(
+      worksByCategory: Map.unmodifiable(worksByCategory),
+      progressByWorkKey: Map.unmodifiable(progressByWorkKey),
+    );
+  }
+
+  /// Serializa listas + progresso da biblioteca para JSON portátil.
+  static Map<String, dynamic> snapshotToJson(LibrarySnapshotData snapshot) =>
+      <String, dynamic>{
         'v': 1,
         'lists': <String, dynamic>{
           for (final entry in snapshot.worksByCategory.entries)
@@ -95,7 +99,10 @@ class LibraryLocalStore {
             entry.key: entry.value.toPayloadJson(),
         },
       };
-      await _persistence.writeSnapshot(jsonEncode(payload));
+
+  Future<void> save(LibrarySnapshotData snapshot) async {
+    try {
+      await _persistence.writeSnapshot(jsonEncode(snapshotToJson(snapshot)));
     } catch (_) {
       // Falha silenciosa em ambientes restritos; estado permanece em memória.
     }

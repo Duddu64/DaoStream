@@ -205,6 +205,33 @@ class PageBookmarksController extends Notifier<PageBookmarksState> {
     await _persist();
   }
 
+  /// Restaura marcadores de página a partir de um backup `.json`.
+  Future<void> restoreFromBackup({
+    required List<PageBookmark> items,
+    bool replace = false,
+  }) async {
+    final byId = <String, PageBookmark>{};
+    if (!replace) {
+      for (final b in state.items) {
+        byId[b.id] = b;
+      }
+    }
+    for (final b in items) {
+      final existing = byId[b.id];
+      if (existing == null || b.createdAt.isAfter(existing.createdAt)) {
+        byId[b.id] = b;
+      }
+    }
+    final sorted = byId.values.toList(growable: false)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    state = PageBookmarksState(
+      items: List<PageBookmark>.unmodifiable(sorted.take(_maxBookmarks)),
+      isHydrated: true,
+    );
+    await _persist();
+  }
+
   Future<void> _persist() async {
     final payload = jsonEncode(<String, dynamic>{
       'v': 1,
