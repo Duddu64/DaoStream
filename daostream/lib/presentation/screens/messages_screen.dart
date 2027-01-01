@@ -182,43 +182,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
   }
 
   Future<void> _openNewConversationDialog() async {
-    final controller = TextEditingController();
     final peerHex = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Nova conversa privada (NIP-17)'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Destinatário (npub1... ou hex)',
-            hintText: 'npub1...',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final resolved = _resolvePubKey(controller.text);
-              if (resolved == null) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(
-                    content: Text('Informe um npub1... ou hex de 64 caracteres válido.'),
-                  ),
-                );
-                return;
-              }
-              Navigator.of(ctx).pop(resolved);
-            },
-            child: const Text('Abrir chat'),
-          ),
-        ],
-      ),
+      builder: (_) => _NewConversationDialog(resolvePubKey: _resolvePubKey),
     );
-    controller.dispose();
 
     if (peerHex != null && mounted) {
       Navigator.of(context).push(
@@ -363,7 +330,11 @@ class _ConversationListTile extends ConsumerWidget {
         leading: CircleAvatar(
           backgroundColor: theme.colorScheme.primaryContainer,
           foregroundImage: profile?.pictureUrl != null
-              ? NetworkImage(profile!.pictureUrl!)
+              ? ResizeImage.resizeIfNeeded(
+                  160,
+                  null,
+                  NetworkImage(profile!.pictureUrl!),
+                )
               : null,
           child: Text(
             displayName.isNotEmpty
@@ -668,7 +639,11 @@ class _ConversationChatScreenState
                 radius: 16,
                 backgroundColor: theme.colorScheme.primaryContainer,
                 foregroundImage: profile?.pictureUrl != null
-                    ? NetworkImage(profile!.pictureUrl!)
+                    ? ResizeImage.resizeIfNeeded(
+                        128,
+                        null,
+                        NetworkImage(profile!.pictureUrl!),
+                      )
                     : null,
                 child: Text(
                   displayName.isNotEmpty
@@ -919,7 +894,7 @@ class _RichDmBubbleContent extends ConsumerWidget {
                     children: [
                       Center(
                         child: InteractiveViewer(
-                          child: Image.network(imageUrl),
+                          child: Image.network(imageUrl, cacheWidth: 1440),
                         ),
                       ),
                       Positioned(
@@ -1009,6 +984,65 @@ class _RichDmBubbleContent extends ConsumerWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _NewConversationDialog extends StatefulWidget {
+  final String? Function(String raw) resolvePubKey;
+
+  const _NewConversationDialog({required this.resolvePubKey});
+
+  @override
+  State<_NewConversationDialog> createState() => _NewConversationDialogState();
+}
+
+class _NewConversationDialogState extends State<_NewConversationDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final resolved = widget.resolvePubKey(_controller.text);
+    if (resolved == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Informe um npub1... ou hex de 64 caracteres válido.'),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop(resolved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Nova conversa privada (NIP-17)'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(
+          labelText: 'Destinatário (npub1... ou hex)',
+          hintText: 'npub1...',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Abrir chat'),
+        ),
       ],
     );
   }

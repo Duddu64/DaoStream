@@ -239,7 +239,11 @@ class _UserSearchSheetState extends ConsumerState<UserSearchSheet> {
                               foregroundImage:
                                   user.pictureUrl != null &&
                                       user.pictureUrl!.isNotEmpty
-                                  ? NetworkImage(user.pictureUrl!)
+                                  ? ResizeImage.resizeIfNeeded(
+                                      160,
+                                      null,
+                                      NetworkImage(user.pictureUrl!),
+                                    )
                                   : null,
                               child: Text(
                                 title.characters.first.toUpperCase(),

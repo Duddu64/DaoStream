@@ -86,43 +86,10 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
   }
 
   Future<void> _openNetworkWallpaperDialog() async {
-    final controller = TextEditingController();
     final url = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Plano de fundo via URL (https://)'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'URL da imagem',
-            hintText: 'https://...',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final safe = NostrUrlValidator.sanitizeHttpsUrl(controller.text);
-              if (safe == null) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(
-                    content: Text('Informe uma URL https:// pública válida.'),
-                  ),
-                );
-                return;
-              }
-              Navigator.of(ctx).pop(safe);
-            },
-            child: const Text('Aplicar'),
-          ),
-        ],
-      ),
+      builder: (_) => const _NetworkWallpaperDialog(),
     );
-    controller.dispose();
 
     if (url != null && mounted) {
       await ref.read(daoThemeConfigProvider.notifier).setWallpaper(
@@ -140,46 +107,14 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
             .padLeft(8, '0')
             .substring(2)
             .toUpperCase();
-    final controller = TextEditingController(text: '#$hexCurrent');
 
     final parsedValue = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          isPrimary ? 'Cor primária personalizada' : 'Cor secundária personalizada',
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Código HEX (#RRGGBB)',
-            hintText: '#A855F7',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final cleaned = controller.text.trim().replaceFirst('#', '');
-              if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(cleaned)) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(
-                    content: Text('Use 6 dígitos hexadecimais, ex.: #A855F7'),
-                  ),
-                );
-                return;
-              }
-              Navigator.of(ctx).pop(int.parse('FF$cleaned', radix: 16));
-            },
-            child: const Text('Aplicar'),
-          ),
-        ],
+      builder: (_) => _CustomHexColorDialog(
+        isPrimary: isPrimary,
+        initialHex: '#$hexCurrent',
       ),
     );
-    controller.dispose();
 
     if (parsedValue != null && mounted) {
       if (isPrimary) {
@@ -195,40 +130,10 @@ class _ThemeFactoryScreenState extends ConsumerState<ThemeFactoryScreen> {
   }
 
   Future<void> _openImportThemeDialog() async {
-    final controller = TextEditingController();
     final imported = await showDialog<DaoThemeConfig>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Importar tema (JSON)'),
-        content: TextField(
-          controller: controller,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            hintText: 'Cole o JSON exportado de um tema do DaoStream...',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final cfg = DaoThemeConfig.tryFromEncodedJson(controller.text);
-              if (cfg == null) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('JSON de tema inválido.')),
-                );
-                return;
-              }
-              Navigator.of(ctx).pop(cfg);
-            },
-            child: const Text('Aplicar tema'),
-          ),
-        ],
-      ),
+      builder: (_) => const _ImportThemeJsonDialog(),
     );
-    controller.dispose();
 
     if (imported != null && mounted) {
       await ref.read(daoThemeConfigProvider.notifier).setConfig(imported);
@@ -1080,6 +985,185 @@ class _IconPackOptionTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _NetworkWallpaperDialog extends StatefulWidget {
+  const _NetworkWallpaperDialog();
+
+  @override
+  State<_NetworkWallpaperDialog> createState() =>
+      _NetworkWallpaperDialogState();
+}
+
+class _NetworkWallpaperDialogState extends State<_NetworkWallpaperDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final safe = NostrUrlValidator.sanitizeHttpsUrl(_controller.text);
+    if (safe == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Informe uma URL https:// pública válida.'),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop(safe);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Plano de fundo via URL (https://)'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(
+          labelText: 'URL da imagem',
+          hintText: 'https://...',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Aplicar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomHexColorDialog extends StatefulWidget {
+  final bool isPrimary;
+  final String initialHex;
+
+  const _CustomHexColorDialog({
+    required this.isPrimary,
+    required this.initialHex,
+  });
+
+  @override
+  State<_CustomHexColorDialog> createState() => _CustomHexColorDialogState();
+}
+
+class _CustomHexColorDialogState extends State<_CustomHexColorDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialHex,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final cleaned = _controller.text.trim().replaceFirst('#', '');
+    if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(cleaned)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Use 6 dígitos hexadecimais, ex.: #A855F7'),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop(int.parse('FF$cleaned', radix: 16));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        widget.isPrimary
+            ? 'Cor primária personalizada'
+            : 'Cor secundária personalizada',
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(
+          labelText: 'Código HEX (#RRGGBB)',
+          hintText: '#A855F7',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Aplicar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ImportThemeJsonDialog extends StatefulWidget {
+  const _ImportThemeJsonDialog();
+
+  @override
+  State<_ImportThemeJsonDialog> createState() => _ImportThemeJsonDialogState();
+}
+
+class _ImportThemeJsonDialogState extends State<_ImportThemeJsonDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final cfg = DaoThemeConfig.tryFromEncodedJson(_controller.text);
+    if (cfg == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('JSON de tema inválido.')),
+      );
+      return;
+    }
+    Navigator.of(context).pop(cfg);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Importar tema (JSON)'),
+      content: TextField(
+        controller: _controller,
+        maxLines: 5,
+        decoration: const InputDecoration(
+          hintText: 'Cole o JSON exportado de um tema do DaoStream...',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Aplicar tema'),
+        ),
+      ],
     );
   }
 }

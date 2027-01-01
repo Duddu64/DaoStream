@@ -876,6 +876,7 @@ class _PostImageLightboxScreenState extends State<_PostImageLightboxScreen> {
             child: Image.network(
               widget.images[idx].url,
               fit: BoxFit.contain,
+              cacheWidth: 1440,
             ),
           ),
         ),

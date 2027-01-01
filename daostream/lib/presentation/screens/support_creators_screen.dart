@@ -441,7 +441,11 @@ class _CreatorZapCard extends StatelessWidget {
                 backgroundImage:
                     creator.pictureUrl != null &&
                         NostrUrlValidator.isSafeHttpsUrl(creator.pictureUrl)
-                    ? NetworkImage(creator.pictureUrl!)
+                    ? ResizeImage.resizeIfNeeded(
+                        160,
+                        null,
+                        NetworkImage(creator.pictureUrl!),
+                      )
                     : null,
                 child:
                     creator.pictureUrl == null ||

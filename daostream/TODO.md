@@ -197,6 +197,12 @@
 - [x] **Restauração segura (`Mesclar` vs `Substituir`):** métodos `restoreFromBackup` em `LibraryController`, `ReadingStreakController`, `PageBookmarksController` e `AppPreferencesController` preservando o progresso mais recente e aceite LGPD no modo Mesclar
 - [x] **UI `BackupPortabilityCard` em `SettingsScreen`:** contadores ao vivo, exportação `.json` multiplataforma (`FilePicker.saveFile` + Share/Clipboard fallback), importação por arquivo ou colagem de JSON com modal de prévia/confirmação e bump da versão para **`v0.6.0+7`**
 
+### Auditoria Completa de Estabilidade & Otimização Pré-Release (`v0.6.0` R1–R4)
+- [x] **R1 (Ciclo de vida & Logs):** migrados 5 modais/dialogs (`messages_screen.dart`, `theme_factory_screen.dart`, `qr_code_sheet.dart`) para `StatefulWidget` com `TextEditingController.dispose()` seguro pós-animação e removidos os 2 `catch (_) {}` silenciosos restantes (`reels_screen.dart`, `video_player_card.dart`)
+- [x] **R2 (RAM & GPU Anti-OOM):** aplicados `cacheWidth` (incluindo `cacheWidth: 180` no blur `sigma=20` da `WorkDetailScreen`, `320` na capa, `160` na `LibraryScreen`, `480`/`640` em loja/ads e `1440` nos visualizadores fullscreen) e `ResizeImage.resizeIfNeeded` nos avatares/miniaturas de `MessagesScreen`, `NotificationsScreen`, `ReelsScreen`, `SupportCreatorsScreen` e `UserSearchSheet`
+- [x] **R3 (Rebuilds & Bateria):** seletores granulares `.select(...)` no `FeedScreen`, `RepaintBoundary` nos `PostCard` e `WorkCard`, e pausa automática do polling de conectividade (`15s`) em `DeviceOfflineNotifier` quando o app vai para segundo plano (`AppLifecycleListener`)
+- [x] **R4 (Regressão & Build):** suíte `v06_audit_stability_test.dart`, validação completa Flutter + Worker + build Android APK debug
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

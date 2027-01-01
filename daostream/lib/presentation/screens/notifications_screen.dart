@@ -229,7 +229,11 @@ class _ChapterUpdateTile extends ConsumerWidget {
         leading: CircleAvatar(
           backgroundColor: cs.primaryContainer,
           foregroundImage: alert.work.coverUrl.isNotEmpty
-              ? NetworkImage(alert.work.coverUrl)
+              ? ResizeImage.resizeIfNeeded(
+                  140,
+                  null,
+                  NetworkImage(alert.work.coverUrl),
+                )
               : null,
           child: Icon(Icons.auto_stories_outlined, color: cs.primary, size: 20),
         ),

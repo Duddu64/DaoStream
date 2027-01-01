@@ -10,24 +10,65 @@ import '../controllers/offline_download_controller.dart';
 import '../screens/downloads_screen.dart';
 
 /// Estado de conectividade do dispositivo no mobile (`true` = offline).
+/// Pausa automaticamente o polling de 15s quando o app vai para segundo plano
+/// (economizando bateria) e revalida imediatamente ao retornar ao primeiro plano.
 class DeviceOfflineNotifier extends Notifier<bool> {
   Timer? _pollTimer;
+  AppLifecycleListener? _lifecycleListener;
+  bool _disposed = false;
+
+  bool get _supportsMobilePolling =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @visibleForTesting
+  bool get isPollingActive => _pollTimer != null;
 
   @override
   bool build() {
+    _disposed = false;
     ref.onDispose(() {
-      _pollTimer?.cancel();
-      _pollTimer = null;
+      _disposed = true;
+      _stopPolling();
+      _lifecycleListener?.dispose();
+      _lifecycleListener = null;
     });
 
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      unawaited(_probe());
-      _pollTimer = Timer.periodic(
-        const Duration(seconds: 15),
-        (_) => unawaited(_probe()),
+    if (_supportsMobilePolling) {
+      _lifecycleListener = AppLifecycleListener(
+        onResume: () => handleLifecycleChange(AppLifecycleState.resumed),
+        onPause: () => handleLifecycleChange(AppLifecycleState.paused),
+        onHide: () => handleLifecycleChange(AppLifecycleState.hidden),
       );
+      unawaited(_probe());
+      _startPolling();
     }
     return false;
+  }
+
+  void _startPolling() {
+    if (_disposed || _pollTimer != null) return;
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(_probe()),
+    );
+  }
+
+  void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  @visibleForTesting
+  void handleLifecycleChange(AppLifecycleState lifecycleState) {
+    if (_disposed) return;
+    if (lifecycleState == AppLifecycleState.resumed) {
+      unawaited(_probe());
+      _startPolling();
+    } else if (lifecycleState == AppLifecycleState.paused ||
+        lifecycleState == AppLifecycleState.hidden ||
+        lifecycleState == AppLifecycleState.detached) {
+      _stopPolling();
+    }
   }
 
   Future<bool> refresh() async {
@@ -43,8 +84,9 @@ class DeviceOfflineNotifier extends Notifier<bool> {
   }
 
   Future<bool> _probe() async {
+    if (_disposed) return !state;
     final online = await ref.read(deviceHardwareServiceProvider).checkIsOnline();
-    if (state != !online) {
+    if (!_disposed && state != !online) {
       state = !online;
     }
     return online;

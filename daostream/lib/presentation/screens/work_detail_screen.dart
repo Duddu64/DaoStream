@@ -267,6 +267,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
                           child: Image.network(
                             work.coverUrl,
                             fit: BoxFit.cover,
+                            cacheWidth: 180,
                             errorBuilder: (_, _, _) => const SizedBox.shrink(),
                           ),
                         ),
@@ -306,6 +307,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen>
                                     ? Image.network(
                                         work.coverUrl,
                                         fit: BoxFit.cover,
+                                        cacheWidth: 320,
                                         errorBuilder: (_, _, _) => Container(
                                           color: theme
                                               .colorScheme

@@ -434,7 +434,13 @@ class _ReelVideoPageState extends ConsumerState<_ReelVideoPage> {
             ),
             signer: session.signer!,
           );
-        } catch (_) {}
+        } catch (e) {
+          ref.read(appLoggerProvider).warning(
+            'ReelsScreen',
+            'Falha ao sincronizar lista de silenciados (NIP-51)',
+            error: e,
+          );
+        }
       }
     }
     if (!mounted) return;
@@ -649,7 +655,11 @@ class _ReelVideoPageState extends ConsumerState<_ReelVideoPage> {
                         radius: 15,
                         backgroundColor: Colors.white24,
                         foregroundImage: profile?.pictureUrl != null
-                            ? NetworkImage(profile!.pictureUrl!)
+                            ? ResizeImage.resizeIfNeeded(
+                                128,
+                                null,
+                                NetworkImage(profile!.pictureUrl!),
+                              )
                             : null,
                         child: Text(
                           authorLabel.isNotEmpty
@@ -963,7 +973,11 @@ class _VideoCommentsSheetState extends ConsumerState<_VideoCommentsSheet> {
                               radius: 15,
                               backgroundColor: cs.primaryContainer,
                               foregroundImage: author?.pictureUrl != null
-                                  ? NetworkImage(author!.pictureUrl!)
+                                  ? ResizeImage.resizeIfNeeded(
+                                      128,
+                                      null,
+                                      NetworkImage(author!.pictureUrl!),
+                                    )
                                   : null,
                               child: Text(
                                 name.isNotEmpty

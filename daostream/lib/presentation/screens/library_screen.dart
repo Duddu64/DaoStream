@@ -286,6 +286,7 @@ class _ContinueReadingStrip extends StatelessWidget {
                                 ? Image.network(
                                     work.coverUrl,
                                     fit: BoxFit.cover,
+                                    cacheWidth: 160,
                                     errorBuilder: (_, _, _) => Container(
                                       color: theme
                                           .colorScheme

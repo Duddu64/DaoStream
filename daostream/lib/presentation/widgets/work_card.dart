@@ -51,9 +51,10 @@ class WorkCard extends StatelessWidget {
           )
         : _CoverFallback(work: work);
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return RepaintBoundary(
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
         onTap: onTap,
         child: Stack(
           fit: StackFit.expand,
@@ -304,6 +305,7 @@ class WorkCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

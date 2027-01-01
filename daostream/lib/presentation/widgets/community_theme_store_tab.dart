@@ -636,6 +636,7 @@ class _CommunityThemePreviewBg extends StatelessWidget {
       return Image.network(
         config.wallpaperValue!,
         fit: BoxFit.cover,
+        cacheWidth: 480,
         errorBuilder: (_, _, _) => _gradientFallback(),
       );
     }

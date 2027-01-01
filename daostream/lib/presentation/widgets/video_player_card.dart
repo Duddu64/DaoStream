@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/providers/network.dart';
 import '../../data/services/external_url_launcher.dart';
 
 /// Indica se a plataforma atual suporta o decodificador inline do `video_player`
@@ -163,10 +164,21 @@ class _VideoPlayerCardState extends ConsumerState<VideoPlayerCard> {
           _initializing = false;
         });
       }
-    } catch (_) {
+    } catch (e) {
+      ref.read(appLoggerProvider).warning(
+        'VideoPlayerCard',
+        'Falha ao inicializar player de vídeo',
+        error: e,
+      );
       try {
         await created?.dispose();
-      } catch (_) {}
+      } catch (disposeError) {
+        ref.read(appLoggerProvider).warning(
+          'VideoPlayerCard',
+          'Falha ao descartar controller após erro de inicialização',
+          error: disposeError,
+        );
+      }
       if (mounted) {
         setState(() {
           _controller = null;

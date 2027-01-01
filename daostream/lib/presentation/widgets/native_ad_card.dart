@@ -236,6 +236,7 @@ class _NativeAdCardState extends ConsumerState<NativeAdCard> {
                   child: Image.network(
                     ad.imageUrl!,
                     fit: BoxFit.cover,
+                    cacheWidth: 640,
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
                 ),

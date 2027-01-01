@@ -166,14 +166,30 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
     final unreadDmCount = ref.watch(unreadDirectMessagesCountProvider);
     final icons = ref.watch(daoIconsProvider);
-    final themeConfig = ref.watch(daoThemeConfigProvider);
-    final library = ref.watch(libraryControllerProvider);
-    final chapterUpdates = ref.watch(chapterUpdatesControllerProvider);
-    final monetization = ref.watch(monetizationControllerProvider);
-    final feedAds = monetization.shouldShowAds
-        ? monetization.adsFor(AdPlacement.feedInline)
-        : const <NativeAdItem>[];
-    final adFrequency = monetization.entitlement.adFrequencyPosts;
+    final ringColors = ref.watch(
+      daoThemeConfigProvider.select(
+        (cfg) => (cfg.primaryColor, cfg.secondaryColor),
+      ),
+    );
+    final libraryProgress = ref.watch(
+      libraryControllerProvider.select((s) => s.progressByWorkKey),
+    );
+    final libraryState = ref.read(libraryControllerProvider);
+    final chapterAlerts = ref.watch(
+      chapterUpdatesControllerProvider.select((s) => s.alerts),
+    );
+    final feedAds = ref.watch(
+      monetizationControllerProvider.select(
+        (m) => m.shouldShowAds
+            ? m.adsFor(AdPlacement.feedInline)
+            : const <NativeAdItem>[],
+      ),
+    );
+    final adFrequency = ref.watch(
+      monetizationControllerProvider.select(
+        (m) => m.entitlement.adFrequencyPosts,
+      ),
+    );
     final catalogWorks = ref.watch(catalogWorksProvider).value ?? const [];
 
     // Prioriza nos Stories:
@@ -182,13 +198,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     // 3. Destaques do catálogo.
     final highlightWorks = <WorkEntity>[];
     final seenCoords = <String>{};
-    for (final alert in chapterUpdates.alerts) {
+    for (final alert in chapterAlerts) {
       if (seenCoords.add(alert.work.canonicalKey)) {
         highlightWorks.add(alert.work);
       }
     }
-    for (final progress in library.progressByWorkKey.values) {
-      final found = library.findWorkByCoordinate(progress.workCoordinate);
+    for (final progress in libraryProgress.values) {
+      final found = libraryState.findWorkByCoordinate(progress.workCoordinate);
       if (found != null && seenCoords.add(found.canonicalKey)) {
         highlightWorks.add(found);
       }
@@ -276,13 +292,10 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               _StoriesHighlightsBar(
                 works: highlightWorks.take(12).toList(growable: false),
                 alertsByWorkKey: {
-                  for (final alert in chapterUpdates.alerts)
+                  for (final alert in chapterAlerts)
                     alert.work.canonicalKey: alert,
                 },
-                ringColors: [
-                  themeConfig.primaryColor,
-                  themeConfig.secondaryColor,
-                ],
+                ringColors: [ringColors.$1, ringColors.$2],
                 onCreatePost: () => _openComposer(context),
                 onOpenReels: () {
                   Navigator.of(context).push(
@@ -535,14 +548,16 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                               feedAds.isNotEmpty &&
                               adFrequency > 0 &&
                               (index + 1) % adFrequency == 0;
-                          final postWidget = Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: PostCard(
-                              key: ValueKey(post.id),
-                              post: post,
-                              onMuteAuthor: () =>
-                                  _muteAuthor(context, post.authorPubKey),
-                              onReport: () => _reportPost(context, post),
+                          final postWidget = RepaintBoundary(
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: PostCard(
+                                key: ValueKey(post.id),
+                                post: post,
+                                onMuteAuthor: () =>
+                                    _muteAuthor(context, post.authorPubKey),
+                                onReport: () => _reportPost(context, post),
+                              ),
                             ),
                           );
                           if (!showAdAfter) return postWidget;

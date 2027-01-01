@@ -208,83 +208,98 @@ Future<void> showWorkQrSheet(
 /// Modal prático para abrir qualquer link `daostream://`, `nostr:` ou entidade NIP-19
 /// (útil após ler um QR Code pela câmera do celular ou receber código colado).
 Future<void> showOpenDeepLinkSheet(BuildContext context, WidgetRef ref) async {
-  final controller = TextEditingController();
-  await showModalBottomSheet<void>(
+  final raw = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (ctx) {
-      final theme = Theme.of(ctx);
-      return Padding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          4,
-          16,
-          MediaQuery.viewInsetsOf(ctx).bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Abrir link ou código NOSTR',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Cole um link daostream://, nostr:, npub1..., naddr1..., note1... ou nevent1...',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'daostream://work/... ou nostr:npub1...',
-                prefixIcon: const Icon(Icons.link_rounded),
-                suffixIcon: IconButton(
-                  tooltip: 'Colar da área de transferência',
-                  icon: const Icon(Icons.content_paste_rounded),
-                  onPressed: () async {
-                    final clip = await Clipboard.getData(Clipboard.kTextPlain);
-                    if (clip?.text != null) {
-                      controller.text = clip!.text!.trim();
-                    }
-                  },
-                ),
-              ),
-              onSubmitted: (value) async {
-                final raw = value.trim();
-                if (raw.isEmpty) return;
-                Navigator.of(ctx).pop();
-                if (context.mounted) {
-                  await handleDaoStreamDeepLink(context, ref, raw);
-                }
-              },
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: () async {
-                final raw = controller.text.trim();
-                if (raw.isEmpty) return;
-                Navigator.of(ctx).pop();
-                if (context.mounted) {
-                  await handleDaoStreamDeepLink(context, ref, raw);
-                }
-              },
-              icon: const Icon(Icons.open_in_new_rounded),
-              label: const Text('Abrir no DaoStream'),
-            ),
-          ],
-        ),
-      );
-    },
+    builder: (_) => const _OpenDeepLinkSheetContent(),
   );
-  controller.dispose();
+  if (raw != null && raw.trim().isNotEmpty && context.mounted) {
+    await handleDaoStreamDeepLink(context, ref, raw.trim());
+  }
+}
+
+class _OpenDeepLinkSheetContent extends StatefulWidget {
+  const _OpenDeepLinkSheetContent();
+
+  @override
+  State<_OpenDeepLinkSheetContent> createState() =>
+      _OpenDeepLinkSheetContentState();
+}
+
+class _OpenDeepLinkSheetContentState extends State<_OpenDeepLinkSheetContent> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) return;
+    Navigator.of(context).pop(raw);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        4,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Abrir link ou código NOSTR',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Cole um link daostream://, nostr:, npub1..., naddr1..., note1... ou nevent1...',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'daostream://work/... ou nostr:npub1...',
+              prefixIcon: const Icon(Icons.link_rounded),
+              suffixIcon: IconButton(
+                tooltip: 'Colar da área de transferência',
+                icon: const Icon(Icons.content_paste_rounded),
+                onPressed: () async {
+                  final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (!mounted) return;
+                  if (clip?.text != null) {
+                    _controller.text = clip!.text!.trim();
+                  }
+                },
+              ),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _submit,
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: const Text('Abrir no DaoStream'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 enum _QrFormatMode { daostream, nostr }
