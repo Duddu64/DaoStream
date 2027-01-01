@@ -187,6 +187,11 @@
 - [x] **Marcadores de Páginas Favoritas (*Page Bookmarks*):** `PageBookmarksController` persistido localmente, botão de marcador na `ReaderTopBar` com contador, opções no menu de toque longo da página e gaveta `showReaderBookmarksSheet` com salto imediato para a cena salva
 - [x] **Ajuste de Escala (`ReaderScaleMode`):** seletor *Ajustar à tela / Largura / Altura / Preencher* em `showReaderSettingsSheet` aplicado aos modos horizontal e página dupla
 
+### Etapa 3 — Social & DMs 2.0 (Feed Em Alta, Busca Instantânea & Chat NIP-17 Rico)
+- [x] **Feed Em Alta & Busca Instantânea:** aba **`Em Alta`** (*Trending*) no `FeedScreen` com pontuação local (`computeFeedTrendingScore`) e reuso da subscription Global (0ms, zero tráfego extra) + barra retrátil de busca instantânea (180ms debounce) filtrando texto, `#hashtags` e obras vinculadas (`filteredFeedPostsProvider`)
+- [x] **Badge de DMs não lidas:** `DmReadTimestampsNotifier` + `unreadDirectMessagesCountProvider` exibindo contador no ícone de Mensagens do `FeedScreen` e em cada conversa da `MessagesScreen`, zerando automaticamente ao abrir ou responder o chat
+- [x] **Chat NIP-17 Rico:** envio direto de **foto via Blossom** e seletor **Recomendar obra** (`daostream://work/naddr1...`) na `ConversationChatScreen` + bolhas ricas (`_RichDmBubbleContent`) com prévia/zoom de imagens HTTPS e **Work Card** clicável abrindo a `WorkDetailScreen`
+
 ### Otimização de Performance & Concorrência (`P1–P4`)
 - [x] **P1:** Deduplicação antes da verificação Schnorr + cache LRU global (4.000 IDs) em `NostrDataSource`, `LazyIndexedStack` no `AppShell`, e `ProfileBatchCoordinator` / `InteractionBatchCoordinator` (fim do N+1 de subscriptions WebSocket) + `workByCoordinateProvider` cache-first
 - [x] **P2:** *Coalescing* (150–200ms) nos streams de Feed, Catálogo, Vídeos e Notificações + *debounce* de 220ms na busca do `CatalogScreen` + telemetria de relay agrupada

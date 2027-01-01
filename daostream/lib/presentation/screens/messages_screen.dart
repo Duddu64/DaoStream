@@ -1,11 +1,17 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/nostr/nostr_parsers.dart';
 import '../../core/providers/network.dart';
+import '../../core/routing/daostream_deep_link.dart';
+import '../../data/services/local_file_reader.dart';
 import '../../domain/entities/direct_message.dart';
+import '../../domain/entities/work.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/library_controller.dart';
 import '../controllers/profile_controller.dart';
+import '../routing/deep_link_navigator.dart';
 import 'user_profile_screen.dart';
 
 final incomingDirectMessagesProvider =
@@ -44,6 +50,52 @@ final sentDirectMessagesProvider =
     NotifierProvider<SentDirectMessagesNotifier, List<DirectMessageEntity>>(
       SentDirectMessagesNotifier.new,
     );
+
+/// Rastreia a última leitura de cada conversa DM (`peerPubKey -> timestamp`)
+/// para calcular o badge de mensagens não lidas.
+class DmReadTimestampsNotifier extends Notifier<Map<String, DateTime>> {
+  @override
+  Map<String, DateTime> build() => const <String, DateTime>{};
+
+  void markConversationRead(String peerPubKey, {DateTime? at}) {
+    final norm = peerPubKey.trim().toLowerCase();
+    if (norm.isEmpty) return;
+    final ts = (at ?? DateTime.now()).toUtc();
+    final prev = state[norm];
+    if (prev != null && !ts.isAfter(prev)) return;
+    state = Map<String, DateTime>.unmodifiable(<String, DateTime>{
+      ...state,
+      norm: ts,
+    });
+  }
+}
+
+final dmReadTimestampsProvider =
+    NotifierProvider<DmReadTimestampsNotifier, Map<String, DateTime>>(
+      DmReadTimestampsNotifier.new,
+    );
+
+/// Total de mensagens privadas NIP-17 recebidas ainda não lidas na sessão.
+final unreadDirectMessagesCountProvider = Provider<int>((ref) {
+  final authSession = ref.watch(authControllerProvider).value;
+  final myPk = authSession?.pubKeyHex?.toLowerCase();
+  if (myPk == null) return 0;
+
+  final incoming = ref.watch(incomingDirectMessagesProvider).value;
+  if (incoming == null || incoming.isEmpty) return 0;
+
+  final readAtByPeer = ref.watch(dmReadTimestampsProvider);
+  var unread = 0;
+  for (final dm in incoming) {
+    final sender = dm.senderPubKey.toLowerCase();
+    if (sender == myPk) continue;
+    final lastRead = readAtByPeer[sender];
+    if (lastRead == null || dm.createdAt.toUtc().isAfter(lastRead)) {
+      unread++;
+    }
+  }
+  return unread;
+});
 
 class ConversationThread {
   final String peerPubKey;
@@ -298,6 +350,13 @@ class _ConversationListTile extends ConsumerWidget {
     final last = thread.lastMessage;
     final isMine = last.senderPubKey.toLowerCase() == myPubKeyHex;
     final preview = '${isMine ? 'Você: ' : ''}${last.content}';
+    final lastRead = ref.watch(
+      dmReadTimestampsProvider.select((m) => m[thread.peerPubKey]),
+    );
+    final unreadCount = thread.messages.where((m) {
+      if (m.senderPubKey.toLowerCase() == myPubKeyHex) return false;
+      return lastRead == null || m.createdAt.toUtc().isAfter(lastRead);
+    }).length;
 
     return Card(
       child: ListTile(
@@ -334,12 +393,29 @@ class _ConversationListTile extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              '${thread.messages.length}',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.primary,
+            if (unreadCount > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  unreadCount > 99 ? '99+' : '$unreadCount',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 10,
+                  ),
+                ),
+              )
+            else
+              Text(
+                '${thread.messages.length}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
               ),
-            ),
           ],
         ),
         onTap: () {
@@ -371,6 +447,18 @@ class _ConversationChatScreenState
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
   bool _sending = false;
+  bool _uploadingImage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(dmReadTimestampsProvider.notifier)
+          .markConversationRead(widget.peerPubKey);
+    });
+  }
 
   @override
   void dispose() {
@@ -379,8 +467,8 @@ class _ConversationChatScreenState
     super.dispose();
   }
 
-  Future<void> _send() async {
-    final body = _messageController.text.trim();
+  Future<void> _send([String? overrideBody]) async {
+    final body = (overrideBody ?? _messageController.text).trim();
     if (body.isEmpty || _sending) return;
 
     final session = await ref.read(authControllerProvider.future);
@@ -402,7 +490,12 @@ class _ConversationChatScreenState
         senderSigner: session.signer!,
       );
       ref.read(sentDirectMessagesProvider.notifier).addSent(sentDm);
-      _messageController.clear();
+      ref
+          .read(dmReadTimestampsProvider.notifier)
+          .markConversationRead(widget.peerPubKey);
+      if (overrideBody == null) {
+        _messageController.clear();
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scrollController.hasClients) {
           _scrollController.animateTo(
@@ -420,6 +513,121 @@ class _ConversationChatScreenState
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _pickAndSendImage() async {
+    if (_sending || _uploadingImage) return;
+    final session = await ref.read(authControllerProvider.future);
+    if (!mounted) return;
+    if (!session.isAuthenticated || session.signer == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Conecte sua identidade NOSTR na aba Perfil primeiro.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty || !mounted) return;
+      final file = result.files.first;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) return;
+
+      final payload = validateImageBytes(bytes, fileName: file.name);
+      setState(() => _uploadingImage = true);
+      final asset = await ref
+          .read(blossomClientProvider)
+          .uploadMedia(
+            bytes: payload.bytes,
+            mimeType: payload.mimeType,
+            serverUrls: ref.read(appConfigProvider).blossomServers,
+            signer: session.signer!,
+          );
+      if (!mounted) return;
+      setState(() => _uploadingImage = false);
+      await _send(asset.url);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingImage = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao enviar imagem: $e')),
+      );
+    }
+  }
+
+  Future<void> _pickAndRecommendWork() async {
+    if (_sending) return;
+    final byKey = <String, WorkEntity>{};
+    for (final w in ref
+        .read(localEventStoreProvider)
+        .searchWorks(includeNsfw: true)) {
+      byKey[w.canonicalKey] = w;
+    }
+    final lib = ref.read(libraryControllerProvider);
+    for (final list in lib.worksByCategory.values) {
+      for (final w in list) {
+        byKey.putIfAbsent(w.canonicalKey, () => w);
+      }
+    }
+    final works = byKey.values.toList()
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    if (works.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nenhuma obra em cache ainda. Abra o Explorar para carregar o catálogo.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final picked = await showModalBottomSheet<WorkEntity>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * 0.55,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  'Recomendar obra no chat',
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: works.length,
+                  itemBuilder: (_, idx) {
+                    final w = works[idx];
+                    return ListTile(
+                      leading: const Icon(Icons.auto_stories_outlined),
+                      title: Text(w.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(w.workType.name.toUpperCase()),
+                      onTap: () => Navigator.of(ctx).pop(w),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final link = DaoStreamDeepLink.buildWorkUri(picked.coordinate);
+    await _send('📚 Recomendo: ${picked.title}\n$link');
   }
 
   @override
@@ -549,13 +757,11 @@ class _ConversationChatScreenState
                             crossAxisAlignment: CrossAxisAlignment.end,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                dm.content,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: isMine
-                                      ? theme.colorScheme.onPrimaryContainer
-                                      : theme.colorScheme.onSurface,
-                                ),
+                              _RichDmBubbleContent(
+                                content: dm.content,
+                                textColor: isMine
+                                    ? theme.colorScheme.onPrimaryContainer
+                                    : theme.colorScheme.onSurface,
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -578,9 +784,27 @@ class _ConversationChatScreenState
               elevation: 4,
               color: theme.colorScheme.surface,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                padding: const EdgeInsets.fromLTRB(6, 8, 12, 10),
                 child: Row(
                   children: [
+                    IconButton(
+                      tooltip: 'Enviar foto (Blossom)',
+                      onPressed: (_sending || _uploadingImage)
+                          ? null
+                          : _pickAndSendImage,
+                      icon: _uploadingImage
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.photo_outlined, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: 'Recomendar obra',
+                      onPressed: _sending ? null : _pickAndRecommendWork,
+                      icon: const Icon(Icons.auto_stories_outlined, size: 20),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: _messageController,
@@ -622,4 +846,170 @@ String _formatShortTime(DateTime timestamp) {
   final hh = local.hour.toString().padLeft(2, '0');
   final mm = local.minute.toString().padLeft(2, '0');
   return '$hh:$mm';
+}
+
+/// Renderiza o conteúdo de uma bolha DM NIP-17 detectando automaticamente
+/// imagens HTTPS (com preview clicável) e links de obras (`daostream://work/...` / `nostr:naddr1...`).
+class _RichDmBubbleContent extends ConsumerWidget {
+  static final RegExp _imageUrlRe = RegExp(
+    r'https://[^\s<>"\)\]]+\.(?:jpg|jpeg|png|webp|gif)(?:\?[^\s<>"\)\]]*)?',
+    caseSensitive: false,
+  );
+  static final RegExp _workLinkRe = RegExp(
+    r'(?:daostream://work/[^\s]+|nostr:(?:naddr1[0-9a-z]+|35001:[0-9a-f]{64}:[^\s]+))',
+    caseSensitive: false,
+  );
+
+  final String content;
+  final Color textColor;
+
+  const _RichDmBubbleContent({
+    required this.content,
+    required this.textColor,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final imageMatch = _imageUrlRe.firstMatch(content);
+    final imageUrl = imageMatch != null
+        ? NostrUrlValidator.sanitizeHttpsUrl(imageMatch.group(0))
+        : null;
+    final workMatch = _workLinkRe.firstMatch(content);
+    final workLinkRaw = workMatch?.group(0);
+    final parsedWorkLink = workLinkRaw != null
+        ? DaoStreamDeepLink.tryParse(workLinkRaw)
+        : null;
+    final workCoord = parsedWorkLink?.type == DaoStreamDeepLinkType.work
+        ? parsedWorkLink!.workCoordinate
+        : null;
+
+    var cleanedText = content;
+    if (imageUrl != null) {
+      cleanedText = cleanedText.replaceAll(imageMatch!.group(0)!, '');
+    }
+    if (workCoord != null && workLinkRaw != null) {
+      cleanedText = cleanedText.replaceAll(workLinkRaw, '');
+    }
+    cleanedText = cleanedText.trim();
+
+    final cachedWork = workCoord != null
+        ? (ref.read(localEventStoreProvider).getWork(workCoord) ??
+              ref.read(libraryControllerProvider).findWorkByCoordinate(workCoord))
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (cleanedText.isNotEmpty)
+          Text(
+            cleanedText,
+            style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+          ),
+        if (imageUrl != null) ...[
+          if (cleanedText.isNotEmpty) const SizedBox(height: 6),
+          GestureDetector(
+            onTap: () {
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => Dialog.fullscreen(
+                  backgroundColor: Colors.black,
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: InteractiveViewer(
+                          child: Image.network(imageUrl),
+                        ),
+                      ),
+                      Positioned(
+                        top: 12,
+                        right: 12,
+                        child: SafeArea(
+                          child: IconButton.filledTonal(
+                            icon: const Icon(Icons.close),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 220,
+                  maxHeight: 220,
+                ),
+                child: Image.network(
+                  imageUrl,
+                  fit: BoxFit.cover,
+                  cacheWidth: 440,
+                  errorBuilder: (_, _, _) => const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.broken_image_outlined),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (workCoord != null && workLinkRaw != null) ...[
+          if (cleanedText.isNotEmpty || imageUrl != null)
+            const SizedBox(height: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => handleDaoStreamDeepLink(context, ref, workLinkRaw),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.auto_stories_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          cachedWork?.title ?? workCoord.identifier,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'Toque para abrir obra no DaoStream',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }

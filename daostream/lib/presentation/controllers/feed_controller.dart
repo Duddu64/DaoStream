@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/network.dart';
+import '../../domain/entities/interaction.dart';
 import '../../domain/entities/moderation.dart';
 import '../../domain/entities/post.dart';
 import 'auth_controller.dart';
@@ -10,7 +11,7 @@ import 'follow_controller.dart';
 import 'interaction_controller.dart';
 import 'preferences_controller.dart';
 
-enum FeedTimelineMode { global, following }
+enum FeedTimelineMode { global, trending, following }
 
 class FeedTimelineModeNotifier extends Notifier<FeedTimelineMode> {
   @override
@@ -22,6 +23,20 @@ class FeedTimelineModeNotifier extends Notifier<FeedTimelineMode> {
 final feedTimelineModeProvider =
     NotifierProvider<FeedTimelineModeNotifier, FeedTimelineMode>(
       FeedTimelineModeNotifier.new,
+    );
+
+class FeedSearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void setQuery(String query) => state = query;
+
+  void clear() => state = '';
+}
+
+final feedSearchQueryProvider =
+    NotifierProvider<FeedSearchQueryNotifier, String>(
+      FeedSearchQueryNotifier.new,
     );
 
 class ActiveHashtagFilterNotifier extends Notifier<String?> {
@@ -100,7 +115,9 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
     _hasMore = true;
 
     final feedRepository = ref.watch(feedRepositoryProvider);
-    final mode = ref.watch(feedTimelineModeProvider);
+    final isFollowingMode = ref.watch(
+      feedTimelineModeProvider.select((m) => m == FeedTimelineMode.following),
+    );
     final activeHashtag = ref.watch(activeHashtagFilterProvider);
     final mutedPubKeys = ref.watch(mutedPubKeysProvider);
     final mutedWords = ref.watch(
@@ -119,7 +136,7 @@ class ManhuaFeedNotifier extends AsyncNotifier<List<PostEntity>> {
           );
 
     Stream<PostEntity> stream;
-    if (mode == FeedTimelineMode.following) {
+    if (isFollowingMode) {
       final session = ref.read(authControllerProvider).value;
       if (session == null || !session.isAuthenticated) {
         return const <PostEntity>[];
@@ -351,3 +368,76 @@ final manhuaFeedProvider =
     AsyncNotifierProvider.autoDispose<ManhuaFeedNotifier, List<PostEntity>>(
       ManhuaFeedNotifier.new,
     );
+
+/// Pontuação local de relevância ("Em Alta") para posts do Feed nas últimas 48h,
+/// combinando interações em cache, riqueza de mídia/enquete/obra e frescor.
+double computeFeedTrendingScore({
+  required PostEntity post,
+  required InteractionSummary summary,
+  DateTime? now,
+}) {
+  final current = (now ?? DateTime.now()).toUtc();
+  final ageHours =
+      current.difference(post.createdAt.toUtc()).inMinutes.clamp(0, 60 * 24 * 30) /
+      60.0;
+  final engagement =
+      summary.likesCount * 3.0 +
+      summary.repostsCount * 4.0 +
+      (summary.zapsSatsTotal > 0 ? 6.0 : 0.0);
+  final richness =
+      (post.hasImages ? 2.5 : 0.0) +
+      (post.hasPoll ? 3.0 : 0.0) +
+      (post.referencedWorkCoordinate != null ? 2.0 : 0.0) +
+      (post.hasQuote ? 1.5 : 0.0);
+  final recency = ageHours <= 48 ? (12.0 / (1.0 + ageHours / 12.0)) : 1.0;
+  return engagement + richness + recency;
+}
+
+/// Posts filtrados pela busca instantânea do Feed e ordenados por "Em Alta"
+/// quando [FeedTimelineMode.trending] está selecionado (0ms, zero tráfego extra).
+final filteredFeedPostsProvider =
+    Provider.autoDispose<AsyncValue<List<PostEntity>>>((ref) {
+      final feedAsync = ref.watch(manhuaFeedProvider);
+      final mode = ref.watch(feedTimelineModeProvider);
+      final rawQuery = ref.watch(feedSearchQueryProvider);
+      final interactions = ref.read(interactionBatchCoordinatorProvider);
+      final query = rawQuery.trim().toLowerCase();
+
+      return feedAsync.whenData((posts) {
+        var result = posts;
+        if (query.isNotEmpty) {
+          final cleanTag = query.startsWith('#') ? query.substring(1) : query;
+          result = posts
+              .where((post) {
+                if (post.content.toLowerCase().contains(query)) return true;
+                if (post.tags.any((t) => t.name.toLowerCase().contains(cleanTag))) {
+                  return true;
+                }
+                if (post.referencedManhuaId?.toLowerCase().contains(query) ==
+                    true) {
+                  return true;
+                }
+                return false;
+              })
+              .toList(growable: false);
+        }
+
+        if (mode == FeedTimelineMode.trending) {
+          final scores = <String, double>{
+            for (final p in result)
+              p.id: computeFeedTrendingScore(
+                post: p,
+                summary: interactions.summaryFor(p.id),
+              ),
+          };
+          final sorted = List<PostEntity>.of(result)
+            ..sort((a, b) {
+              final cmp = (scores[b.id] ?? 0.0).compareTo(scores[a.id] ?? 0.0);
+              return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+            });
+          return List<PostEntity>.unmodifiable(sorted);
+        }
+
+        return result;
+      });
+    });

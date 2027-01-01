@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,6 +39,9 @@ class FeedScreen extends ConsumerStatefulWidget {
 
 class _FeedScreenState extends ConsumerState<FeedScreen> {
   final _scrollController = ScrollController();
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  bool _showSearchBar = false;
   bool _loadingMore = false;
 
   @override
@@ -47,9 +52,28 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _toggleSearchBar() {
+    setState(() => _showSearchBar = !_showSearchBar);
+    if (!_showSearchBar) {
+      _searchDebounce?.cancel();
+      _searchController.clear();
+      ref.read(feedSearchQueryProvider.notifier).clear();
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      ref.read(feedSearchQueryProvider.notifier).setQuery(value);
+    });
   }
 
   void _onScroll() {
@@ -135,10 +159,12 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final feedAsync = ref.watch(manhuaFeedProvider);
+    final feedAsync = ref.watch(filteredFeedPostsProvider);
     final mode = ref.watch(feedTimelineModeProvider);
     final activeHashtag = ref.watch(activeHashtagFilterProvider);
+    final searchQuery = ref.watch(feedSearchQueryProvider);
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
+    final unreadDmCount = ref.watch(unreadDirectMessagesCountProvider);
     final icons = ref.watch(daoIconsProvider);
     final themeConfig = ref.watch(daoThemeConfigProvider);
     final library = ref.watch(libraryControllerProvider);
@@ -185,6 +211,15 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Buscar no feed',
+            icon: Icon(
+              _showSearchBar
+                  ? Icons.search_off_rounded
+                  : Icons.search_rounded,
+            ),
+            onPressed: _toggleSearchBar,
+          ),
+          IconButton(
             tooltip: 'Buscar usuários',
             icon: const Icon(Icons.person_search_outlined),
             onPressed: () => showUserSearchSheet(context),
@@ -218,7 +253,12 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
           ),
           IconButton(
             tooltip: 'Mensagens privadas (NIP-17)',
-            icon: Icon(icons.messages),
+            icon: unreadDmCount > 0
+                ? Badge(
+                    label: Text(unreadDmCount > 99 ? '99+' : '$unreadDmCount'),
+                    child: Icon(icons.messages),
+                  )
+                : Icon(icons.messages),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const MessagesScreen()),
@@ -266,11 +306,49 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                   );
                 },
               ),
+              if (_showSearchBar)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  child: TextField(
+                    key: const Key('feed_search_field'),
+                    controller: _searchController,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    onChanged: _onSearchChanged,
+                    decoration: InputDecoration(
+                      hintText: 'Buscar posts, #hashtags ou obras...',
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      suffixIcon: searchQuery.isNotEmpty ||
+                              _searchController.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Limpar busca',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () {
+                                _searchDebounce?.cancel();
+                                _searchController.clear();
+                                ref
+                                    .read(feedSearchQueryProvider.notifier)
+                                    .clear();
+                                setState(() {});
+                              },
+                            )
+                          : null,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
                 child: SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<FeedTimelineMode>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
                     segments: const [
                       ButtonSegment(
                         value: FeedTimelineMode.global,
@@ -278,8 +356,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                         icon: Icon(Icons.public, size: 16),
                       ),
                       ButtonSegment(
+                        value: FeedTimelineMode.trending,
+                        label: Text('Em Alta'),
+                        icon: Icon(Icons.local_fire_department_rounded, size: 16),
+                      ),
+                      ButtonSegment(
                         value: FeedTimelineMode.following,
-                        label: Text('Seguindo (NIP-02)'),
+                        label: Text('Seguindo'),
                         icon: Icon(Icons.people_outline, size: 16),
                       ),
                     ],
@@ -364,7 +447,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                                       ),
                                       const SizedBox(height: 12),
                                       Text(
-                                        mode == FeedTimelineMode.following
+                                        searchQuery.trim().isNotEmpty
+                                            ? 'Nenhum post corresponde à busca.'
+                                            : mode == FeedTimelineMode.following
                                             ? 'Nenhum post das contas que você segue.'
                                             : 'Nenhum post encontrado ainda.',
                                         style: Theme.of(
@@ -374,7 +459,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                                       ),
                                       const SizedBox(height: 8),
                                       Text(
-                                        mode == FeedTimelineMode.following
+                                        searchQuery.trim().isNotEmpty
+                                            ? 'Limpe o filtro de busca ou tente outras palavras-chave.'
+                                            : mode == FeedTimelineMode.following
                                             ? 'Conecte sua conta no Perfil ou mude para o feed Global.'
                                             : 'Puxe para atualizar ou toque em + para publicar.',
                                         textAlign: TextAlign.center,
